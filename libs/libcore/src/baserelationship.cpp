@@ -36,7 +36,6 @@ BaseRelationship::BaseRelationship(BaseRelationship *rel)
 
 	(*(this))=(*rel);
 
-	custom_color=QColor(Qt::transparent);
 	reference_fk = nullptr;
 }
 

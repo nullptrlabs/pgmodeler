@@ -77,6 +77,7 @@ class RelationshipHistoryTest: public QObject, public PgModelerUnitTest {
 		void removingAnotherRelationshipKeepsTheFkLines();
 		void olderOperationsOnFkLinesCanBeUndone_data();
 		void olderOperationsOnFkLinesCanBeUndone();
+		void undoAndRedoKeepTheColorOfFkLines();
 };
 
 Table *RelationshipHistoryTest::createTable(DatabaseModel &model, const QString &name)
@@ -297,6 +298,42 @@ void RelationshipHistoryTest::olderOperationsOnFkLinesCanBeUndone()
 
 		op_list.redoOperation();
 		QCOMPARE(describeFkLines(model), changed_fk);
+
+		op_list.removeOperations();
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipHistoryTest::undoAndRedoKeepTheColorOfFkLines()
+{
+	try
+	{
+		DatabaseModel model;
+		fillModelWithFkRelationships(model);
+
+		OperationList op_list(&model);
+		BaseRelationship *fk_line = getFkLine(model, "fk_before");
+
+		fk_line->setCustomColor(QColor("#112233"));
+
+		// A change of the color itself
+		op_list.registerObject(fk_line, Operation::ObjModified);
+		fk_line->setCustomColor(QColor("#445566"));
+		op_list.undoOperation();
+		QCOMPARE(fk_line->getCustomColor(), QColor("#112233"));
+		op_list.redoOperation();
+		QCOMPARE(fk_line->getCustomColor(), QColor("#445566"));
+
+		// A change that doesn't touch the color
+		op_list.registerObject(fk_line, Operation::ObjModified);
+		fk_line->setPoints({ QPointF(100, 200) });
+		op_list.undoOperation();
+		QCOMPARE(fk_line->getCustomColor(), QColor("#445566"));
+		op_list.redoOperation();
+		QCOMPARE(fk_line->getCustomColor(), QColor("#445566"));
 
 		op_list.removeOperations();
 	}
