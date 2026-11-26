@@ -1794,10 +1794,34 @@ void DatabaseModel::updateTablesFKRelationships()
 	}
 }
 
+void DatabaseModel::storeFKRelationshipCustomization(BaseRelationship *rel, int index)
+{
+	FKRelCustomization cust;
+
+	cust.name = rel->getName();
+	cust.alias = rel->getAlias();
+	cust.src_table = rel->getTable(BaseRelationship::SrcTable)->getSignature();
+	cust.dst_table = rel->getTable(BaseRelationship::DstTable)->getSignature();
+	cust.fk_name = (rel->getReferenceForeignKey() ? rel->getReferenceForeignKey()->getName() : "");
+	cust.layers = rel->getLayers();
+	cust.points = rel->getPoints();
+	cust.segment_shifts = rel->getSegmentShifts();
+	cust.custom_color = rel->getCustomColor();
+	cust.faded_out = rel->isFadedOut();
+	cust.rel_protected = rel->isProtected();
+	cust.index = index;
+
+	for(unsigned id = BaseRelationship::SrcCardLabel; id <= BaseRelationship::RelNameLabel; id++)
+		cust.labels_dist[id] = rel->getLabelDistance(static_cast<BaseRelationship::LabelId>(id));
+
+	fk_rels_custom.push_back(cust);
+}
+
 void DatabaseModel::restoreFKRelationshipsCustomization()
 {
 	BaseRelationship *rel = nullptr;
 	Constraint *fk = nullptr;
+	std::map<int, BaseObject *> positions;
 
 	for(auto &obj : base_relationships)
 	{
@@ -1839,10 +1863,21 @@ void DatabaseModel::restoreFKRelationshipsCustomization()
 			rel->setLabelDistance(static_cast<BaseRelationship::LabelId>(id), itr->labels_dist[id]);
 
 		rel->setProtected(itr->rel_protected);
+
+		if(itr->index >= 0)
+			positions[itr->index] = rel;
+
 		fk_rels_custom.erase(itr);
 	}
 
 	fk_rels_custom.clear();
+
+	// The operation history finds the relationships by their positions
+	for(auto &[idx, obj] : positions)
+	{
+		base_relationships.erase(std::find(base_relationships.begin(), base_relationships.end(), obj));
+		base_relationships.insert(base_relationships.begin() + std::min<size_t>(idx, base_relationships.size()), obj);
+	}
 }
 
 bool DatabaseModel::isModelLoading()
@@ -2142,6 +2177,13 @@ bool DatabaseModel::validateRelationships()
 			dynamic_cast<PhysicalTable *>(tab)->restoreRelObjectsIndexes();
 
 		xml_special_objs.clear();
+
+		// Recreating the FK relationships destroyed together with their foreign keys
+		if(!fk_rels_custom.empty())
+		{
+			updateTablesFKRelationships();
+			restoreFKRelationshipsCustomization();
+		}
 	}
 
 	//If errors were caught on the above executions they will be redirected to the user
@@ -2381,6 +2423,22 @@ void DatabaseModel::storeSpecialObjectsXML()
 				std::sort(upd_tables_rels.begin(), upd_tables_rels.end());
 				end = std::unique(upd_tables_rels.begin(), upd_tables_rels.end());
 				upd_tables_rels.erase(end, upd_tables_rels.end());
+			}
+
+			/* The FKs are recreated later by validateRelationships(), which also recreates their relationships.
+			 * What the user customized in them is stored to be restored there */
+			if(!loading_model)
+			{
+				for(unsigned idx = 0; idx < base_relationships.size(); idx++)
+				{
+					BaseRelationship *fk_rel = dynamic_cast<BaseRelationship *>(base_relationships[idx]);
+					BaseTable *src_tab = fk_rel->getTable(BaseRelationship::SrcTable);
+
+					if(fk_rel->getRelationshipType() == BaseRelationship::RelationshipFk &&
+						 std::find(upd_tables_rels.begin(), upd_tables_rels.end(), src_tab) != upd_tables_rels.end() &&
+						 dynamic_cast<PhysicalTable *>(src_tab)->getObjectIndex(fk_rel->getReferenceForeignKey()) < 0)
+						storeFKRelationshipCustomization(fk_rel, idx);
+				}
 			}
 
 			for(auto &tab : upd_tables_rels)
@@ -7636,24 +7694,7 @@ BaseRelationship *DatabaseModel::createRelationship()
 	if(loading_model && base_rel->getObjectType()==ObjectType::BaseRelationship &&
 		 base_rel->getRelationshipType()==BaseRelationship::RelationshipFk)
 	{
-		FKRelCustomization cust;
-
-		cust.name = base_rel->getName();
-		cust.alias = base_rel->getAlias();
-		cust.src_table = base_rel->getTable(BaseRelationship::SrcTable)->getSignature();
-		cust.dst_table = base_rel->getTable(BaseRelationship::DstTable)->getSignature();
-		cust.fk_name = (base_rel->getReferenceForeignKey() ? base_rel->getReferenceForeignKey()->getName() : "");
-		cust.layers = base_rel->getLayers();
-		cust.points = base_rel->getPoints();
-		cust.segment_shifts = base_rel->getSegmentShifts();
-		cust.custom_color = base_rel->getCustomColor();
-		cust.faded_out = faded_out;
-		cust.rel_protected = protect;
-
-		for(unsigned id = BaseRelationship::SrcCardLabel; id <= BaseRelationship::RelNameLabel; id++)
-			cust.labels_dist[id] = base_rel->getLabelDistance(static_cast<BaseRelationship::LabelId>(id));
-
-		fk_rels_custom.push_back(cust);
+		storeFKRelationshipCustomization(base_rel);
 	}
 
 	/* If the FK relationship does not reference a foreign key (models generated in older versions)
