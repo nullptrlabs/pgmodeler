@@ -50,6 +50,7 @@ add_subdirectory(src/relationshiplinestest)
 add_subdirectory(src/objectsscenetest)
 add_subdirectory(src/pgsqltypetest)
 add_subdirectory(src/relationshipsettingstest)
+add_subdirectory(src/relationshiphistorytest)
 
 # The SQL execution tool is part of the private core. Its leak checks need the LeakSanitizer runtime (USE_ADDR_SANITIZER)
 if(BUILD_PRIV_CODE AND USE_ADDR_SANITIZER)

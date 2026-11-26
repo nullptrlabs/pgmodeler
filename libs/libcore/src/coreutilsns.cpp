@@ -97,7 +97,10 @@ namespace CoreUtilsNs {
 				if(!(*psrc_obj))
 					(*psrc_obj)=rel1;
 				else
+				{
 					(*(dynamic_cast<Relationship *>(*psrc_obj)))=(*rel1);
+					delete rel1;
+				}
 			break;
 			case ObjectType::BaseRelationship:
 				BaseRelationship *rel;
@@ -105,7 +108,10 @@ namespace CoreUtilsNs {
 				if(!(*psrc_obj))
 					(*psrc_obj)=rel;
 				else
+				{
 					(*(dynamic_cast<BaseRelationship *>(*psrc_obj)))=(*rel);
+					delete rel;
+				}
 			break;
 			case ObjectType::Column:
 				copyObject(psrc_obj, dynamic_cast<Column *>(copy_obj));
