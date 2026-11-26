@@ -139,7 +139,7 @@ RelationshipView::RelationshipView(BaseRelationship *rel) : BaseObjectView(rel)
 RelationshipView::~RelationshipView()
 {
 	QGraphicsItem *item=nullptr;
-	std::vector<std::vector<QGraphicsLineItem *> *> rel_lines = { &lines, &fk_lines, &pk_lines, &src_cf_lines, &dst_cf_lines };
+	std::vector<std::vector<QGraphicsLineItem *> *> rel_lines = { &lines, &fk_lines, &pk_lines };
 
 	// The bumps of the lines that crossed this one must be updated
 	if(!route_points.empty())
@@ -189,25 +189,19 @@ RelationshipView::~RelationshipView()
 	this->removeFromGroup(descriptor);
 	delete descriptor;
 
-	//round_cf_descriptors aren't always parented under cf_descriptors, so they need their own cleanup
+	/* The crow's foot pieces are always children of cf_descriptors, so they're
+	 * deleted before the groups, without being removed from them */
+	for(auto &line : src_cf_lines)
+		delete line;
+
+	for(auto &line : dst_cf_lines)
+		delete line;
+
 	for(auto &round_cf_descriptor : round_cf_descriptors)
 		delete round_cf_descriptor;
 
-	for(auto & cf_descriptor : cf_descriptors)
-	{
-		if(!cf_descriptor)
-			continue;
-
-		for(auto &item : cf_descriptor->childItems())
-		{
-			cf_descriptor->removeFromGroup(item);
-			this->removeFromGroup(item);
-			delete item;
-		}
-
-		this->removeFromGroup(cf_descriptor);
+	for(auto &cf_descriptor : cf_descriptors)
 		delete cf_descriptor;
-	}
 }
 
 void RelationshipView::setHideNameLabel(bool value)
@@ -3135,16 +3129,10 @@ void RelationshipView::configureCrowsFootDescriptors()
 	//Hiding all descriptors related to crow's foot when the notation is not being used
 	if(!use_crows_foot && cf_descriptors[BaseRelationship::SrcTable])
 	{
-		for(unsigned tab_id = BaseRelationship::SrcTable; tab_id <= BaseRelationship::DstTable; tab_id++)
+		for(auto &cf_descriptor : cf_descriptors)
 		{
-			for(auto &item : cf_descriptors[tab_id]->childItems())
-			{
-				cf_descriptors[tab_id]->setRotation(0);
-				cf_descriptors[tab_id]->removeFromGroup(item);
-				this->removeFromGroup(item);
-				item->setVisible(false);
-				cf_descriptors[tab_id]->setVisible(false);
-			}
+			cf_descriptor->setRotation(0);
+			cf_descriptor->setVisible(false);
 		}
 	}
 	else if(use_crows_foot && base_rel &&
@@ -3201,15 +3189,27 @@ void RelationshipView::configureCrowsFootDescriptors()
 				this->addToGroup(cf_descriptors[idx]);
 			}
 
-			for(int idx = 0; idx < 4; idx++)
-			{
-				line_item = new QGraphicsLineItem;
-				src_cf_lines.push_back(line_item);
-				cf_descriptors[BaseRelationship::SrcTable]->setZValue(src_zvalue);
+			cf_descriptors[BaseRelationship::SrcTable]->setZValue(src_zvalue);
+			cf_descriptors[BaseRelationship::DstTable]->setZValue(dst_zvalue);
 
-				line_item = new QGraphicsLineItem;
-				dst_cf_lines.push_back(line_item);
-				cf_descriptors[BaseRelationship::DstTable]->setZValue(dst_zvalue);
+			std::vector<std::vector<QGraphicsLineItem *> *> new_lines = { &src_cf_lines, &dst_cf_lines };
+
+			/* All the pieces are added to their groups only once and stay there. Moving them out and
+			 * back on every configuration is very slow in large models, because each piece removed
+			 * from a group becomes a top level item of the scene */
+			for(int tab_id = 0; tab_id < 2; tab_id++)
+			{
+				for(int idx = 0; idx < 4; idx++)
+				{
+					line_item = new QGraphicsLineItem;
+					line_item->setVisible(false);
+					new_lines[tab_id]->push_back(line_item);
+					cf_descriptors[tab_id]->addToGroup(line_item);
+				}
+
+				// The circle is added after the lines so it's painted over them
+				round_cf_descriptors[tab_id]->setVisible(false);
+				cf_descriptors[tab_id]->addToGroup(round_cf_descriptors[tab_id]);
 			}
 		}
 		else
@@ -3234,11 +3234,7 @@ void RelationshipView::configureCrowsFootDescriptors()
 			cf_descriptors[tab_id]->setRotation(0);
 
 			for(auto &line : *cf_lines[tab_id])
-			{
-				cf_descriptors[tab_id]->removeFromGroup(line);
-				this->removeFromGroup(line);
 				line->setVisible(false);
-			}
 
 			//Configuring the minimum cardinality descriptor
 			if(simulate_rel11 ||
@@ -3251,7 +3247,6 @@ void RelationshipView::configureCrowsFootDescriptors()
 			{
 
 				line_item = cf_lines[tab_id]->at(lin_idx++);
-				cf_descriptors[tab_id]->addToGroup(line_item);
 				line_item->setVisible(true);
 
 				line_item->setLine(QLineF(QPointF(0, -8 * factor), QPointF(0, 8 * factor)));
@@ -3275,22 +3270,18 @@ void RelationshipView::configureCrowsFootDescriptors()
 				}
 
 				line_item = cf_lines[tab_id]->at(lin_idx++);
-				cf_descriptors[tab_id]->addToGroup(line_item);
 				line_item->setVisible(true);
 				line_item->setLine(line);
 				line_item->setPos(px, 0);
 				line_item->setPen(pens[tab_id]);
 
 				line_item = cf_lines[tab_id]->at(lin_idx++);
-				cf_descriptors[tab_id]->addToGroup(line_item);
 				line_item->setVisible(true);
 				line_item->setLine(line1);
 				line_item->setPos(px, 0);
 				line_item->setPen(pens[tab_id]);
 			}
 
-			cf_descriptors[tab_id]->removeFromGroup(round_cf_descriptors[tab_id]);
-			this->removeFromGroup(round_cf_descriptors[tab_id]);
 			round_cf_descriptors[tab_id]->setVisible(false);
 
 			//Configuring the maximum cardinality descriptor
@@ -3299,7 +3290,6 @@ void RelationshipView::configureCrowsFootDescriptors()
 				 rel_type == BaseRelationship::RelationshipNn)
 			{
 				line_item = cf_lines[tab_id]->at(lin_idx++);
-				cf_descriptors[tab_id]->addToGroup(line_item);
 				line_item->setVisible(true);
 
 				line_item->setLine(QLineF(QPointF(0, -8 * factor), QPointF(0, 8 * factor)));
@@ -3312,7 +3302,6 @@ void RelationshipView::configureCrowsFootDescriptors()
 			{
 				//Configuring the circle which describes the optional cardinality
 				circle_item = round_cf_descriptors[tab_id];
-				cf_descriptors[tab_id]->addToGroup(circle_item);
 				circle_item->setVisible(true);
 				circle_item->setRect(QRectF(0, 0, GraphicPointRadius * 2.75 * factor, GraphicPointRadius * 2.75 * factor));
 
@@ -3346,6 +3335,15 @@ void RelationshipView::configureCrowsFootDescriptors()
 				circle_item->setPos(px, py);
 				circle_item->setPen(pen);
 				circle_item->setBrush(descriptor->brush());
+			}
+
+			/* A group only updates its bounding rect in addToGroup(), so it's called again for the
+			 * pieces in use, now that their geometries are defined. As they're already children of
+			 * the group nothing else changes */
+			for(auto &item : cf_descriptors[tab_id]->childItems())
+			{
+				if(item->isVisibleTo(cf_descriptors[tab_id]))
+					cf_descriptors[tab_id]->addToGroup(item);
 			}
 
 			lin_idx = 0;

@@ -146,6 +146,12 @@ class RelationshipLinesTest: public QObject, public PgModelerUnitTest {
 
 		void applyMode(unsigned mode, bool crows_foot);
 
+		//! \brief Creates 1:1, 1:n and n:n relationships displayed in crow's foot notation
+		void addCrowsFootRels(Rig &rig, std::vector<RelationshipView *> &views);
+
+		//! \brief Describes the position and size of the visible crow's foot pieces of the relationship
+		static QStringList describeCrowsFootPieces(RelationshipView *rv);
+
 		//! \brief Points of the path drawn by the curve of the view (flattened)
 		std::vector<QPointF> drawnPath(RelationshipView *rv);
 
@@ -356,6 +362,9 @@ class RelationshipLinesTest: public QObject, public PgModelerUnitTest {
 		void removingThePointsAffectsOnlyTheSelectedRelationships();
 		void randomScenesKeepEveryInvariantWhateverTheUserDoes();
 		void theDragOfSegmentsAndJogsCanBeUndone();
+		void crowsFootPiecesStayInTheirGroups();
+		void crowsFootGroupRectsCoverThePiecesInUse();
+		void togglingTheNotationAndTheStyleKeepsTheSameCrowsFootPieces();
 	// SLOTS-END
 };
 
@@ -5948,6 +5957,180 @@ void RelationshipLinesTest::theDragOfSegmentsAndJogsCanBeUndone()
 		QVERIFY(z.rel->getSegmentShifts() == states.back());
 		QVERIFY(rv->route_points == routes.back());
 		QCOMPARE(rig.wgt.op_list->getCurrentIndex(), op_idx);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::addCrowsFootRels(Rig &rig, std::vector<RelationshipView *> &views)
+{
+	applyMode(RelationshipView::ConnectTableEdges, true);
+
+	Table *tab_a = addTable(rig, "tab_a", QPointF(0, 0)), *tab_b = addTable(rig, "tab_b", QPointF(600, 300)),
+			*tab_c = addTable(rig, "tab_c", QPointF(0, 600)), *tab_d = addTable(rig, "tab_d", QPointF(600, 900));
+
+	views.push_back(relView(addRel(rig, tab_a, tab_b, BaseRelationship::Relationship1n)));
+	views.push_back(relView(addRel(rig, tab_c, tab_d, BaseRelationship::Relationship11)));
+	views.push_back(relView(addRel(rig, tab_a, tab_d, BaseRelationship::RelationshipNn)));
+	settle(200);
+}
+
+QStringList RelationshipLinesTest::describeCrowsFootPieces(RelationshipView *rv)
+{
+	QStringList pieces;
+
+	for(int idx = 0; idx < 2; idx++)
+	{
+		QGraphicsItemGroup *group = rv->cf_descriptors[idx];
+
+		for(auto &item : group->childItems())
+		{
+			if(!item->isVisible())
+				continue;
+
+			QRectF rect = item->mapRectToScene(item->boundingRect());
+
+			pieces.append(QString("%1:%2,%3 %4x%5").arg(idx)
+										.arg(rect.x(), 0, 'f', 2).arg(rect.y(), 0, 'f', 2)
+										.arg(rect.width(), 0, 'f', 2).arg(rect.height(), 0, 'f', 2));
+		}
+	}
+
+	return pieces;
+}
+
+void RelationshipLinesTest::crowsFootPiecesStayInTheirGroups()
+{
+	try
+	{
+		Rig rig;
+		std::vector<RelationshipView *> views;
+		addCrowsFootRels(rig, views);
+
+		auto check_parents = [&views]() {
+			for(auto &rv : views)
+			{
+				for(int idx = 0; idx < 2; idx++)
+				{
+					auto &cf_lines = idx == 0 ? rv->src_cf_lines : rv->dst_cf_lines;
+
+					QCOMPARE(cf_lines.size(), size_t(4));
+					QCOMPARE(rv->cf_descriptors[idx]->childItems().size(), 5);
+					QVERIFY(rv->round_cf_descriptors[idx]->parentItem() == rv->cf_descriptors[idx]);
+
+					for(auto &line : cf_lines)
+						QVERIFY(line->parentItem() == rv->cf_descriptors[idx]);
+				}
+			}
+		};
+
+		check_parents();
+
+		qsizetype item_count = rig.scene->items().size();
+
+		for(int round = 0; round < 3; round++)
+		{
+			for(auto &rv : views)
+				rv->invalidateRoute();
+
+			settle(100);
+		}
+
+		check_parents();
+		QCOMPARE(rig.scene->items().size(), item_count);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::crowsFootGroupRectsCoverThePiecesInUse()
+{
+	try
+	{
+		Rig rig;
+		std::vector<RelationshipView *> views;
+		addCrowsFootRels(rig, views);
+
+		for(auto &rv : views)
+		{
+			QVERIFY(!describeCrowsFootPieces(rv).isEmpty());
+
+			for(auto &group : rv->cf_descriptors)
+			{
+				QRectF group_rect = group->boundingRect().adjusted(-Eps, -Eps, Eps, Eps);
+
+				for(auto &item : group->childItems())
+				{
+					if(!item->isVisible())
+						continue;
+
+					// The corners are checked because contains() rejects rects of no width, like the ones of the bars
+					QRectF item_rect = item->mapRectToParent(item->boundingRect());
+					QVERIFY(group_rect.contains(item_rect.topLeft()));
+					QVERIFY(group_rect.contains(item_rect.bottomRight()));
+				}
+			}
+		}
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::togglingTheNotationAndTheStyleKeepsTheSameCrowsFootPieces()
+{
+	try
+	{
+		Rig rig;
+		std::vector<RelationshipView *> views;
+		addCrowsFootRels(rig, views);
+
+		auto reconfigure = [this, &views]() {
+			for(auto &rv : views)
+				rv->invalidateRoute();
+
+			settle(100);
+		};
+
+		// Reconfigured until the anchors of all lines take each other into account
+		reconfigure();
+		reconfigure();
+
+		std::vector<QStringList> pieces;
+
+		for(auto &rv : views)
+			pieces.push_back(describeCrowsFootPieces(rv));
+
+		RelationshipView::setCrowsFoot(false);
+		reconfigure();
+
+		for(auto &rv : views)
+			QVERIFY(describeCrowsFootPieces(rv).isEmpty());
+
+		RelationshipView::setCrowsFoot(true);
+		reconfigure();
+		reconfigure();
+
+		for(size_t idx = 0; idx < views.size(); idx++)
+			QCOMPARE(describeCrowsFootPieces(views[idx]), pieces[idx]);
+
+		for(auto style : { RelationshipView::StraightLines, RelationshipView::CurvedLines })
+		{
+			RelationshipView::setLineStyle(style);
+			reconfigure();
+		}
+
+		RelationshipView::setLineStyle(RelationshipView::OrthogonalLines);
+		reconfigure();
+		reconfigure();
+
+		for(size_t idx = 0; idx < views.size(); idx++)
+			QCOMPARE(describeCrowsFootPieces(views[idx]), pieces[idx]);
 	}
 	catch(Exception &e)
 	{
