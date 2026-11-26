@@ -16,3 +16,6 @@ This patch release for pgModeler 2.0.x brings the following improvements and fix
 * [Fix] Fixed a false warning about changed paper or margin settings when printing.
 * [Fix] Fixed a bug that was removing the points of all relationships when the points of several selected relationships were removed.
 * [Fix] Fixed the undo of the segments of orthogonal relationship lines moved by the user.
+* [Fix] Fixed some foreign key relationship lines disappearing after editing, removing or undoing changes in relationships.
+* [Fix] Fixed the color of foreign key relationship lines being lost when undoing a change in them.
+* [Fix] Fixed a memory leak when undoing and redoing changes in relationships.
