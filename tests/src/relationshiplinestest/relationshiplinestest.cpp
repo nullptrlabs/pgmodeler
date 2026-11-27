@@ -275,7 +275,7 @@ class RelationshipLinesTest: public QObject, public PgModelerUnitTest {
 		void invisibleRelationshipsDoNotTakePartInTheBumps();
 		void bumpsAreNotCalculatedWhileObjectsAreMoving();
 		void requestsAreCoalescedInASingleCalculation();
-		void linesInsideTheZonesOfOthersAreRecalculatedAtMostTwice();
+		void linesInsideTheZonesOfOthersAreRecalculatedALimitedNumberOfTimes();
 		void bumpsMatchABruteForceCalculationOnRandomRoutes();
 		void aShiftMovesTheMiddleSegmentOfARoute();
 		void shiftsDoNotAccumulateAndTheBaseRouteIsKept();
@@ -2290,7 +2290,7 @@ void RelationshipLinesTest::requestsAreCoalescedInASingleCalculation()
 	}
 }
 
-void RelationshipLinesTest::linesInsideTheZonesOfOthersAreRecalculatedAtMostTwice()
+void RelationshipLinesTest::linesInsideTheZonesOfOthersAreRecalculatedALimitedNumberOfTimes()
 {
 	try
 	{

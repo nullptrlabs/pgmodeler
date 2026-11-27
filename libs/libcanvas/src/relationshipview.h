@@ -73,7 +73,7 @@ class __libcanvas RelationshipView: public BaseObjectView {
 		static constexpr double ZoneClearance=3.0;
 
 		//! \brief Maximum number of times the scene recalculates a line that goes through an end zone
-		static constexpr unsigned MaxZoneRetries=2;
+		static constexpr unsigned MaxZoneRetries=1;
 
 		//! \brief Indicates that the relationship labels must be hidden
 		static bool hide_name_label,
