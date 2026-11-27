@@ -124,8 +124,11 @@ class __libgui BaseForm: public QDialog, public Ui::BaseForm {
 			resizeForm(widget);
 			setButtonConfiguration(Messagebox::OkCancelButtons);
 
-			connect(reject_btn, &QPushButton::clicked, widget, __slot(widget, Class::cancelConfiguration));
 			connect(reject_btn, &QPushButton::clicked, this, &BaseForm::reject);
+
+			/* The configuration is cancelled only when the form is really closed without being applied: by the
+			 * cancel button, the Esc key or the window itself, but not if the user chooses to keep editing it */
+			connect(this, &BaseForm::rejected, widget, __slot(widget, Class::cancelConfiguration));
 
 			connect(accept_btn, &QPushButton::clicked, widget, __slot(widget, Class::applyConfiguration));
 			connect(widget, &BaseObjectWidget::s_closeRequested, this, &BaseForm::accept);

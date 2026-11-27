@@ -22,6 +22,7 @@
 #include <QtTest/QtTest>
 #include <QTableWidget>
 #include <QTimer>
+#include <QPointer>
 #include <QGraphicsSceneMouseEvent>
 #include "modelwidget.h"
 #include "generalconfigwidget.h"
@@ -30,6 +31,7 @@
 #include "sceneinfowidget.h"
 #include "utilsns.h"
 #include "baseform.h"
+#include "baseobjectwidget.h"
 #include "databasemodel.h"
 #include "schema.h"
 #include "table.h"
@@ -131,6 +133,10 @@ class ModelWidgetTest: public QObject, public PgModelerUnitTest {
 		void duplicatingATableWithDefaultNameDisambiguationCopiesAllItsChildren();
 		void duplicatingTheSameTableTwiceWithDefaultNameDisambiguation();
 		void duplicatingNonTableObjectsStillGetsAUniqueName();
+		void formsOfPreAllocatedObjectsCancelOnlyWhenClosed_data();
+		void formsOfPreAllocatedObjectsCancelOnlyWhenClosed();
+		void cancelingTheFormOfAnExistingTableRevertsItsChanges_data();
+		void cancelingTheFormOfAnExistingTableRevertsItsChanges();
 };
 
 void ModelWidgetTest::schemaAndItsTablesShareTheSameScene()
@@ -4790,6 +4796,274 @@ void ModelWidgetTest::tableRelsWidgetKeepsTheRelationshipOfEachRowWhenSorted()
 		rel_spy.clear();
 		emit hidden_tab->s_cellDoubleClicked(0, 0);
 		QCOMPARE(rel_spy.at(0).at(0).value<BaseObject *>(), rel_ad);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+//! \brief Gives access to the object handled by a form, which is a protected method
+struct HandledObjectAccess: public BaseObjectWidget {
+	using BaseObjectWidget::getHandledObject;
+};
+
+void ModelWidgetTest::formsOfPreAllocatedObjectsCancelOnlyWhenClosed_data()
+{
+	QTest::addColumn<ObjectType>("obj_type");
+	QTest::addColumn<QString>("way_out");
+	QTest::addColumn<bool>("change_field");
+
+	const std::vector<std::pair<ObjectType, QString>> types {
+		{ ObjectType::Relationship, "relationship" }, { ObjectType::Table, "table" },
+		{ ObjectType::ForeignTable, "foreign table" }, { ObjectType::View, "view" } };
+
+	for(const auto &[type, name] : types)
+	{
+		for(const QString way_out : { "keep editing", "cancel button", "escape", "close window", "apply" })
+		{
+			for(bool change_field : { true, false })
+			{
+				// Keeping the form open is only asked when some field was changed
+				if(way_out == "keep editing" && !change_field)
+					continue;
+
+				QTest::newRow(QString("%1, %2%3").arg(name, way_out, change_field ? " after a change" : "").toStdString().c_str())
+						<< type << way_out << change_field;
+			}
+		}
+	}
+}
+
+/*! \brief The forms of tables, foreign tables, views and relationships allocate the new object when they're
+opened. The object must be discarded only when the form is really closed: not when the user cancels and then
+decides to keep editing, and always when the form is closed by any means other than applying it. */
+void ModelWidgetTest::formsOfPreAllocatedObjectsCancelOnlyWhenClosed()
+{
+	QFETCH(ObjectType, obj_type);
+	QFETCH(QString, way_out);
+	QFETCH(bool, change_field);
+
+	try
+	{
+		ModelWidget model_wgt;
+		DatabaseModel *db_model = model_wgt.getDatabaseModel();
+		OperationList *op_list = model_wgt.getOperationList();
+
+		db_model->createSystemObjects(true);
+
+		Schema *schema = dynamic_cast<Schema *>(db_model->getObject("public", ObjectType::Schema));
+		Table *table_a = new Table, *table_b = new Table;
+		int idx = 0;
+
+		for(auto &table : { table_a, table_b })
+		{
+			Column *col = new Column;
+			Constraint *pk = new Constraint;
+
+			table->setName(QString("table_%1").arg(idx));
+			table->setSchema(schema);
+			table->setPosition(QPointF(idx * 600, 0));
+			col->setName("id");
+			col->setType(PgSqlType("integer"));
+			table->addColumn(col);
+			pk->setName(QString("table_%1_pk").arg(idx++));
+			pk->setConstraintType(ConstraintType::PrimaryKey);
+			pk->addColumn(table->getColumn("id"), Constraint::SourceCols);
+			table->addConstraint(pk);
+			db_model->addTable(table);
+		}
+
+		size_t obj_count = db_model->getObjectList(obj_type)->size();
+		unsigned op_count = op_list->getCurrentSize();
+		QAction rel_action;
+		int rejections = 0, apply_errors = 0;
+		bool form_found = false, kept_object = false, kept_open = false;
+		// The form lives on the stack of the method that opens it, so the pointer is cleared when it is destroyed
+		QPointer<BaseForm> form;
+
+		// Rejects any message box opened over the form
+		auto close_message_box = [&form](bool accept) {
+			QDialog *box = qobject_cast<QDialog *>(qApp->activeModalWidget());
+
+			if(!box || box == form)
+				return false;
+
+			if(accept)
+				box->accept();
+			else
+				box->reject();
+
+			return true;
+		};
+
+		/* Each step has its own timer, started before the form is shown, so it runs even inside
+		 * the event loop of a message box opened by a previous step */
+		QTimer::singleShot(100, &model_wgt, [&](){
+			form = qobject_cast<BaseForm *>(qApp->activeModalWidget());
+
+			if(!form)
+				return;
+
+			form_found = true;
+			connect(form.data(), &QDialog::rejected, form.data(), [&rejections](){ rejections++; });
+
+			if(change_field)
+				form->findChild<QLineEdit *>("name_edt")->setText("renamed_object");
+
+			if(way_out == "cancel button" || way_out == "keep editing")
+				form->reject_btn->click();
+			else if(way_out == "escape")
+				QTest::keyClick(form.data(), Qt::Key_Escape);
+			else if(way_out == "close window")
+				form->close();
+			else
+				form->accept_btn->click();
+		});
+
+		// Answers the confirmation about discarding the changes
+		QTimer::singleShot(400, &model_wgt, [&](){
+			if(way_out != "apply")
+				close_message_box(way_out != "keep editing");
+			else if(close_message_box(false))
+				apply_errors++;
+		});
+
+		QTimer::singleShot(700, &model_wgt, [&](){
+			if(way_out != "keep editing" || !form || !form->isVisible())
+				return;
+
+			kept_open = true;
+			kept_object = (form->findChild<BaseObjectWidget *>()->*&HandledObjectAccess::getHandledObject)() != nullptr;
+
+			// Applying the form without its object would crash, so it's only done when the object was kept
+			if(kept_object)
+				form->accept_btn->click();
+		});
+
+		// Closes what is still open: forms that can't be applied with the default values (error message)
+		QTimer::singleShot(1000, &model_wgt, [&](){
+			if(close_message_box(false))
+				apply_errors++;
+		});
+
+		QTimer::singleShot(1300, &model_wgt, [&](){
+			if(form && form->isVisible())
+				form->reject_btn->click();
+		});
+
+		QTimer::singleShot(1600, &model_wgt, [&](){
+			close_message_box(true);
+		});
+
+		if(obj_type == ObjectType::Relationship)
+		{
+			dynamic_cast<BaseObjectView *>(table_a->getOverlyingObject())->setSelected(true);
+			dynamic_cast<BaseObjectView *>(table_b->getOverlyingObject())->setSelected(true);
+			QMetaObject::invokeMethod(&model_wgt, "configureObjectSelection", Qt::DirectConnection);
+			rel_action.setData(static_cast<unsigned>(ObjectType::Relationship) +
+												 static_cast<unsigned>(BaseRelationship::Relationship1n));
+			QObject::connect(&rel_action, SIGNAL(triggered(bool)), &model_wgt, SLOT(addNewObject()));
+			rel_action.trigger();
+		}
+		else
+			model_wgt.showObjectForm(obj_type, nullptr, schema, QPointF(300, 600));
+
+		// The remaining timers of a form closed early run now, harmlessly
+		QTest::qWait(1900);
+
+		QVERIFY(form_found);
+		QVERIFY(!op_list->isOperationChainStarted());
+
+		if(way_out == "keep editing")
+		{
+			QVERIFY(kept_open);
+			QVERIFY2(kept_object, "the object must be kept while the user goes on editing the form");
+		}
+
+		bool applied = (way_out == "apply" || way_out == "keep editing") && apply_errors == 0;
+
+		if(applied)
+		{
+			QCOMPARE(db_model->getObjectList(obj_type)->size(), obj_count + 1);
+			QCOMPARE(rejections, 0);
+		}
+		else
+		{
+			QCOMPARE(db_model->getObjectList(obj_type)->size(), obj_count);
+			QCOMPARE(op_list->getCurrentSize(), op_count);
+			QCOMPARE(rejections, 1);
+		}
+
+		// Tables and relationships can be applied with the default values plus a name
+		if((way_out == "apply" || way_out == "keep editing") &&
+				(obj_type == ObjectType::Relationship || (obj_type == ObjectType::Table && change_field)))
+			QCOMPARE(apply_errors, 0);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void ModelWidgetTest::cancelingTheFormOfAnExistingTableRevertsItsChanges_data()
+{
+	QTest::addColumn<QString>("way_out");
+
+	for(const QString way_out : { "cancel button", "escape", "close window" })
+		QTest::newRow(way_out.toStdString().c_str()) << way_out;
+}
+
+void ModelWidgetTest::cancelingTheFormOfAnExistingTableRevertsItsChanges()
+{
+	QFETCH(QString, way_out);
+
+	try
+	{
+		ModelWidget model_wgt;
+		DatabaseModel *db_model = model_wgt.getDatabaseModel();
+		OperationList *op_list = model_wgt.getOperationList();
+
+		db_model->createSystemObjects(true);
+
+		Table *table = new Table;
+		table->setName("existing_table");
+		table->setSchema(dynamic_cast<Schema *>(db_model->getObject("public", ObjectType::Schema)));
+		db_model->addTable(table);
+
+		unsigned op_count = op_list->getCurrentSize();
+		bool form_found = false;
+
+		QTimer::singleShot(100, &model_wgt, [&](){
+			QPointer<BaseForm> form = qobject_cast<BaseForm *>(qApp->activeModalWidget());
+
+			if(!form)
+				return;
+
+			form_found = true;
+
+			// A column created while the form is open, as the sub-forms of the table do
+			Column *col = new Column;
+			col->setName("new_column");
+			col->setType(PgSqlType("integer"));
+			table->addColumn(col);
+			op_list->registerObject(col, Operation::ObjCreated, -1, table);
+
+			if(way_out == "cancel button")
+				form->reject_btn->click();
+			else if(way_out == "escape")
+				QTest::keyClick(form.data(), Qt::Key_Escape);
+			else
+				form->close();
+		});
+
+		model_wgt.showObjectForm(ObjectType::Table, table, table->getSchema());
+		QTest::qWait(300);
+
+		QVERIFY(form_found);
+		QCOMPARE(table->getColumnCount(), 0u);
+		QCOMPARE(op_list->getCurrentSize(), op_count);
+		QVERIFY(!op_list->isOperationChainStarted());
 	}
 	catch(Exception &e)
 	{
