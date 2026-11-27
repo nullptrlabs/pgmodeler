@@ -70,6 +70,9 @@ BezierCurveItem::BezierCurveItem(QGraphicsItem *parent) :  QGraphicsPathItem(par
 {
 	invert_cpoints = simple_curve = straight_line = false;
 	stroke_dirty = true;
+
+	// Makes the paint() method receive the exact exposed area instead of the whole bounding rect
+	setFlag(QGraphicsItem::ItemUsesExtendedStyleOption);
 }
 
 void BezierCurveItem::setPath(const QPainterPath &path)
@@ -338,7 +341,11 @@ void BezierCurveItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *o
 	{
 		// The lines with hops are painted part by part so the gradient of the hops is part of the stroke
 		if(!pieces.empty())
-			paintPieces(painter);
+		{
+			/* Only the parts in the exposed area are painted on screen. Without a widget the line is being
+			 * rendered elsewhere (export, printing) and all of it is painted */
+			paintPieces(painter, widget ? option->exposedRect : QRectF());
+		}
 		else
 			QGraphicsPathItem::paint(painter, option, widget);
 
@@ -387,11 +394,14 @@ QRadialGradient BezierCurveItem::getHopGradient(const HopArc &arc) const
 	return gradient;
 }
 
-void BezierCurveItem::paintPieces(QPainter *painter)
+void BezierCurveItem::paintPieces(QPainter *painter, const QRectF &exposed_rect)
 {
 	QPen piece_pen;
 	double width = std::max(pen().widthF(), 1.0), base_offset = pen().dashOffset();
 	bool dashed = (pen().style() != Qt::SolidLine && pen().style() != Qt::NoPen);
+
+	// How far from its points the stroke of a part can go (joins and antialiasing)
+	double margin = (width * 2) + 3;
 
 	painter->save();
 	painter->setBrush(Qt::NoBrush);
@@ -400,6 +410,10 @@ void BezierCurveItem::paintPieces(QPainter *painter)
 	 * stroked, so each part starts its pattern where the previous part ended (the offset is in pen widths) */
 	for(auto &piece : pieces)
 	{
+		if(!exposed_rect.isNull() &&
+			 !exposed_rect.intersects(piece.path.controlPointRect().adjusted(-margin, -margin, margin, margin)))
+			continue;
+
 		piece_pen = pen();
 
 		if(dashed)

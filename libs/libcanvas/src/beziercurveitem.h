@@ -93,8 +93,9 @@ class __libcanvas BezierCurveItem: public QGraphicsPathItem {
 		//! \brief Returns the gradient used to stroke the arc: from the color of the line to a darker or lighter one at its apex
 		QRadialGradient getHopGradient(const HopArc &arc) const;
 
-		//! \brief Paints the line part by part, the arcs of the hops with their gradients
-		void paintPieces(QPainter *painter);
+		/*! \brief Paints the line part by part, the arcs of the hops with their gradients. Only the parts
+		 * touching the exposed area are painted, all of them if it is null */
+		void paintPieces(QPainter *painter, const QRectF &exposed_rect);
 
 	protected:
 		void setPath(const QPainterPath &path);

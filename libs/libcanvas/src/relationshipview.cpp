@@ -3731,7 +3731,6 @@ double RelationshipView::getDefaultPenWidth()
 void RelationshipView::configureBoundingRect()
 {
 	rel_shape.clear();
-	setFlag(QGraphicsItem::ItemClipsToShape);
 	prepareGeometryChange();
 
 	for(auto & label : labels)

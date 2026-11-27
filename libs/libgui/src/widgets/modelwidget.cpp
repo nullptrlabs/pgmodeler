@@ -6289,8 +6289,9 @@ void ModelWidget::configureDatabaseActions()
 	else
 		popup_menu.addAction(action_protect);
 
-	if(scene->items().count() > 1)
-		popup_menu.addAction(action_select_all);
+	/* The scene always has more than one item (its helper items), and listing all of them
+	 * just to count them is slow in large models */
+	popup_menu.addAction(action_select_all);
 }
 
 void ModelWidget::configurePopupMenu(const std::vector<BaseObject *> &objects)

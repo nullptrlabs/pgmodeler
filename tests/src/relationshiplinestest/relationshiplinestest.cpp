@@ -366,6 +366,10 @@ class RelationshipLinesTest: public QObject, public PgModelerUnitTest {
 		void crowsFootGroupRectsCoverThePiecesInUse();
 		void togglingTheNotationAndTheStyleKeepsTheSameCrowsFootPieces();
 	// SLOTS-END
+		void pointsAreAddedMovedAndRemovedThroughTheViewport_data();
+		void pointsAreAddedMovedAndRemovedThroughTheViewport();
+		void linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen_data();
+		void linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen();
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -6166,6 +6170,162 @@ void RelationshipLinesTest::togglingTheNotationAndTheStyleKeepsTheSameCrowsFootP
 	{
 		QFAIL(e.getExceptionsText().toStdString().c_str());
 	}
+}
+
+void RelationshipLinesTest::pointsAreAddedMovedAndRemovedThroughTheViewport_data()
+{
+	QTest::addColumn<int>("style");
+	QTest::newRow("curved") << static_cast<int>(RelationshipView::CurvedLines);
+	QTest::newRow("straight") << static_cast<int>(RelationshipView::StraightLines);
+}
+
+void RelationshipLinesTest::pointsAreAddedMovedAndRemovedThroughTheViewport()
+{
+	QFETCH(int, style);
+
+	try
+	{
+		RelationshipView::setLineStyle(static_cast<RelationshipView::LineStyle>(style));
+
+		Rig rig;
+		ZLayout z = makeZ(rig);
+		QGraphicsView *view = rig.wgt.getViewport();
+
+		rig.wgt.resize(1400, 900);
+		rig.wgt.show();
+		settle(50);
+
+		auto line_middle = [&]() {
+			// The first and the last parts of the line are the short ones next to the tables
+			if(style == RelationshipView::StraightLines)
+				return z.rv->lines[1]->line().center();
+
+			return z.rv->curves[1]->path().pointAtPercent(0.5);
+		};
+
+		auto send = [&](QEvent::Type type, const QPointF &scene_pos, Qt::MouseButton btn, Qt::MouseButtons btns, Qt::KeyboardModifiers mods) {
+			QPoint pos = view->mapFromScene(scene_pos);
+			QMouseEvent ev(type, QPointF(pos), QPointF(view->viewport()->mapToGlobal(pos)), btn, btns, mods);
+			QApplication::sendEvent(view->viewport(), &ev);
+		};
+
+		auto click = [&](const QPointF &pos, Qt::KeyboardModifiers mods) {
+			send(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::LeftButton, mods);
+			send(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton, mods);
+			settle(50);
+		};
+
+		QPointF mid = line_middle();
+		view->centerOn(mid);
+		settle(50);
+
+		// A click away from the line doesn't select it
+		rig.scene->clearSelection();
+		click(mid + QPointF(80, -80), Qt::NoModifier);
+		QVERIFY(!z.rv->isSelected());
+
+		click(mid, Qt::NoModifier);
+		QVERIFY(z.rv->isSelected());
+		QVERIFY(z.rel->getPoints().empty());
+
+		click(mid, Qt::ShiftModifier);
+		QCOMPARE(z.rel->getPoints().size(), size_t(1));
+		QVERIFY(QLineF(z.rel->getPoints().at(0), mid).length() < 2);
+
+		// The new point is dragged and the line follows it
+		QPointF from = z.rel->getPoints().at(0), to = from + QPointF(60, -50);
+
+		rig.scene->clearSelection();
+		send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+		QVERIFY(z.rv->isSelected());
+
+		for(int i = 1; i <= 5; i++)
+			send(QEvent::MouseMove, from + (to - from) * i / 5, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+
+		send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+		settle(100);
+		QCOMPARE(z.rel->getPoints().size(), size_t(1));
+		QVERIFY(QLineF(z.rel->getPoints().at(0), to).length() < 2);
+
+		// The line is selected on its new route
+		rig.scene->clearSelection();
+		click(line_middle(), Qt::NoModifier);
+		QVERIFY(z.rv->isSelected());
+
+		click(z.rel->getPoints().at(0), Qt::ShiftModifier);
+		QVERIFY(z.rel->getPoints().empty());
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen_data()
+{
+	QTest::addColumn<int>("pen_style");
+	QTest::newRow("solid") << static_cast<int>(Qt::SolidLine);
+	QTest::newRow("dashed") << static_cast<int>(Qt::DashLine);
+}
+
+void RelationshipLinesTest::linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen()
+{
+	QFETCH(int, pen_style);
+
+	BezierCurveItem curve;
+	QWidget widget;
+	const QRectF area(0, 0, 600, 400);
+
+	curve.setPen(QPen(Qt::black, 3, static_cast<Qt::PenStyle>(pen_style)));
+	curve.setPoints({ QPointF(20, 40), QPointF(560, 40), QPointF(560, 360) }, 10,
+									{ QPointF(100, 40), QPointF(250, 40), QPointF(400, 40) }, 8, 0, 0, { true, false, true });
+	QVERIFY(curve.pieces.size() > 3);
+
+	// Paints the line as Qt does for the exposed area: with a widget on screen, without it elsewhere
+	auto render = [&](const QRectF &exposed, QWidget *wgt, bool clip) {
+		QImage img(area.size().toSize(), QImage::Format_ARGB32_Premultiplied);
+		QStyleOptionGraphicsItem option;
+
+		img.fill(Qt::white);
+		option.exposedRect = exposed;
+
+		QPainter painter(&img);
+		painter.setRenderHint(QPainter::Antialiasing);
+
+		if(clip)
+			painter.setClipRect(exposed);
+
+		curve.paint(&painter, &option, wgt);
+		painter.end();
+		return img;
+	};
+
+	// Areas of several sizes all over the line, including the ones touching it only by the stroke
+	for(auto &size : { QSizeF(1, 1), QSizeF(7, 5), QSizeF(60, 40) })
+	{
+		for(double x = 0; x < area.width(); x += std::max(3.0, size.width() / 2))
+		{
+			for(double y = 20; y < 70; y += std::max(1.0, size.height() / 3))
+			{
+				QRectF exposed(QPointF(x, y), size);
+				QVERIFY2(render(exposed, &widget, true) == render(exposed, nullptr, true),
+								 qPrintable(QString("area %1,%2 %3x%4").arg(x).arg(y).arg(size.width()).arg(size.height())));
+			}
+		}
+
+		for(double y = 60; y < area.height(); y += size.height())
+		{
+			for(double x = 545; x < 575; x += size.width())
+				QVERIFY(render(QRectF(QPointF(x, y), size), &widget, true) == render(QRectF(QPointF(x, y), size), nullptr, true));
+		}
+	}
+
+	QRectF small_area(30, 30, 10, 20);
+
+	// Without the clipping it's possible to see that the parts out of the area are skipped on screen only
+	QVERIFY(render(small_area, &widget, false) != render(area, nullptr, false));
+	QVERIFY(render(small_area, nullptr, false) == render(area, nullptr, false));
+	QVERIFY(render(area, &widget, false) == render(area, nullptr, false));
 }
 
 QTEST_MAIN(RelationshipLinesTest)
