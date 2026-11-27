@@ -7,6 +7,7 @@ v2.0.1
 
 * [New] Added initial support for PostgreSQL 19, including the object identifier types `oid8` and `regdatabase`.
 * [New] Added the PDF format to the graphics file export. The model can be exported to a vector PDF file, in a single page sized after the model or split according to the paper settings (page by page option).
+* [New] Added bookmarks of the tables, views and foreign tables, grouped by schema, to the PDF export (`PdfOutlineWriter`), with unit tests (`pdfoutlinetest`).
 * [New] Added the `--export-to-pdf` (`-ea`) option to `pgmodeler-cli`, which accepts `--show-grid`, `--show-delimiters`, `--page-by-page` and `--override-bg-color`.
 * [New] Added the selection of a range of pages to the model printing.
 * [New] Added a progress window to the model printing, which can be cancelled between pages.

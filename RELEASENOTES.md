@@ -7,6 +7,7 @@ This patch release for pgModeler 2.0.x brings the following improvements and fix
 
 * [New] Added initial support for PostgreSQL 19, including the new `oid8` and `regdatabase` types.
 * [New] Added the PDF format to the graphics file export, producing a vector file of the whole model or one page per paper sheet.
+* [New] Added bookmarks to the PDF export, listing the tables and views under their schemas.
 * [New] Added the `--export-to-pdf` option to `pgmodeler-cli`.
 * [New] Added the selection of a range of pages to the model printing.
 * [New] Added a progress window to the model printing, which can be cancelled.
