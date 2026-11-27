@@ -236,7 +236,11 @@ class __libcanvas ObjectsScene: public QGraphicsScene {
 		//! \brief Draws a line from the point 'p_start' to the cursor position and simulates the relationship creation
 		void showRelationshipLine(bool value, const QPointF &p_start=QPointF(DNaN,DNaN));
 
+		//! \brief Blocks or unblocks the signals of all the items of the scene
 		void blockItemsSignals(bool block);
+
+		//! \brief Blocks or unblocks the signals of the given items
+		void blockItemsSignals(const QList<QGraphicsItem *> &items, bool block);
 
 		/*! \brief Move the objects from a deleted layer to the default one (0).
 		 * This method automatically shifts the objects layers in case the layer being removed is
