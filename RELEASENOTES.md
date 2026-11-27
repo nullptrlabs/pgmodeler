@@ -12,6 +12,9 @@ This patch release for pgModeler 2.0.x brings the following improvements and fix
 * [New] Added a progress window to the model printing, which can be cancelled.
 * [Change] PostgreSQL 19 is now the default version.
 * [Change] Updated the translations of all languages with the new texts of this release.
+* [Change] Much faster loading of large models with many relationships, especially with orthogonal lines.
+* [Change] The canvas of large models responds much faster to mouse movements and clicks.
+* [Change] Objects are now moved only after the mouse is dragged a small distance, avoiding accidental movements.
 * [Fix] Fixed pages being skipped when printing or exporting some models, e.g. with objects at negative coordinates or with scaled pages.
 * [Fix] Fixed a false warning about changed paper or margin settings when printing.
 * [Fix] Fixed a bug that was removing the points of all relationships when the points of several selected relationships were removed.
@@ -19,3 +22,5 @@ This patch release for pgModeler 2.0.x brings the following improvements and fix
 * [Fix] Fixed some foreign key relationship lines disappearing after editing, removing or undoing changes in relationships.
 * [Fix] Fixed the color of foreign key relationship lines being lost when undoing a change in them.
 * [Fix] Fixed a memory leak when undoing and redoing changes in relationships.
+* [Fix] Fixed a crash when applying a new relationship, table or view after choosing not to discard its changes.
+* [Fix] Fixed editing forms closed with the Esc key or the window close button not cancelling the changes.
