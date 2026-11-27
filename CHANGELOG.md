@@ -30,6 +30,7 @@ v2.0.1
 * [Fix] Fixed a memory leak in `CoreUtilsNs::copyObject` that happened in every undo and redo of a modified relationship.
 * [Fix] Fixed a crash that happened when the form of a new relationship, table, foreign table or view was changed, the Cancel button was clicked, the user chose not to discard the changes and then applied the form.
 * [Fix] Fixed the editing forms closed with the Esc key or the window close button not cancelling the operation: new objects were leaked and the operations performed afterwards were chained, so a single undo reverted several of them. They now behave like the Cancel button, also reverting the changes made through sub-forms.
+* [Fix] Fixed the relationship lines with hops still being drawn with their orthogonal route after changing the line style to curved, since `BezierCurveItem::setLine()` didn't discard the parts previously set by `setPoints()`.
 
 v2.0.0
 ------
