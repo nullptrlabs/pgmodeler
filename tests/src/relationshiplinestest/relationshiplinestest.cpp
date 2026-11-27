@@ -2330,8 +2330,10 @@ void RelationshipLinesTest::bumpsMatchABruteForceCalculationOnRandomRoutes()
 		Rig rig;
 		std::vector<RelationshipView *> views;
 		QRandomGenerator rnd(2026);
-		double radius = RelationshipView::BumpRadius, corner = RelationshipView::RoundedCornerRadius, margin = corner + radius;
+		double radius = RelationshipView::BumpRadius, corner = RelationshipView::RoundedCornerRadius, margin = corner + radius,
+				clearance = RelationshipView::ZoneClearance;
 		const int RelCount = 14;
+		int blocked = 0;
 
 		prepareBumpsRig(rig, RelCount, views);
 
@@ -2360,6 +2362,17 @@ void RelationshipLinesTest::bumpsMatchABruteForceCalculationOnRandomRoutes()
 				}
 
 				bumpsRigSetRoute(views[i], routes[i]);
+
+				/* Random areas of descriptors, some of them thinner than the clearance. The retries are
+				 * exhausted so the lines going through them aren't recalculated */
+				views[i]->zone_retries = RelationshipView::MaxZoneRetries;
+				views[i]->end_zones.clear();
+
+				for(int z = 0; z < 3; z++)
+				{
+					int x = rnd.bounded(600), y = rnd.bounded(600), w = 1 + rnd.bounded(80), h = 1 + rnd.bounded(80);
+					views[i]->end_zones.push_back(QRectF(x, y, w, h));
+				}
 			}
 
 			rig.scene->updateRelationshipBumps();
@@ -2390,7 +2403,21 @@ void RelationshipLinesTest::bumpsMatchABruteForceCalculationOnRandomRoutes()
 
 							if(q1.x() >= std::min(p1.x(), p2.x()) + margin && q1.x() <= std::max(p1.x(), p2.x()) - margin &&
 								 p1.y() > std::min(q1.y(), q2.y()) + corner && p1.y() < std::max(q1.y(), q2.y()) - corner)
-								expected.push_back(QPointF(q1.x(), p1.y()));
+							{
+								QRectF arc_rect(q1.x() - radius, p1.y() - radius, radius * 2, radius);
+								bool in_zone = false;
+
+								for(auto &view : views)
+								{
+									for(auto &zone : view->end_zones)
+										in_zone = in_zone || zone.adjusted(clearance, clearance, -clearance, -clearance).intersects(arc_rect);
+								}
+
+								if(in_zone)
+									blocked++;
+								else
+									expected.push_back(QPointF(q1.x(), p1.y()));
+							}
 						}
 					}
 				}
@@ -2410,6 +2437,9 @@ void RelationshipLinesTest::bumpsMatchABruteForceCalculationOnRandomRoutes()
 																												 .arg(round).arg(i).arg(views[i]->bumps.size()).arg(filtered.size())));
 			}
 		}
+
+		// Ensures the areas did take crossings out of the calculation
+		QVERIFY(blocked > 0);
 	}
 	catch(Exception &e)
 	{

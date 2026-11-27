@@ -2246,13 +2246,18 @@ void ObjectsScene::updateRelationshipBumps()
 	/* Bumps are never placed over the crow's foot descriptors. The test uses the area of the arc (it only
 	 * goes up) against the zones shrunk by the clearance the routes keep from them, so lines passing right
 	 * next to a descriptor still hop over the lines crossing them */
+	std::vector<QRectF> band_zones;
+	double clearance = RelationshipView::ZoneClearance;
+
+	for(auto &zone : zones)
+		zone.adjust(clearance, clearance, -clearance, -clearance);
+
 	auto is_in_zone = [&](const QPointF &pnt) {
 		QRectF arc_rect(pnt.x() - bump_radius, pnt.y() - bump_radius, bump_radius * 2, bump_radius);
-		double clearance = RelationshipView::ZoneClearance;
 
-		for(auto &zone : zones)
+		for(auto &zone : band_zones)
 		{
-			if(zone.adjusted(clearance, clearance, -clearance, -clearance).intersects(arc_rect))
+			if(zone.intersects(arc_rect))
 				return true;
 		}
 
@@ -2265,6 +2270,17 @@ void ObjectsScene::updateRelationshipBumps()
 	{
 		if(h_seg.hi - h_seg.lo < margin * 2)
 			continue;
+
+		/* All arcs of the segment lie in this band, so only the zones touching it are
+		 * tested on each crossing. Testing all zones is too slow in large models */
+		QRectF band(h_seg.lo, h_seg.pos - bump_radius, h_seg.hi - h_seg.lo, bump_radius);
+		band_zones.clear();
+
+		for(auto &zone : zones)
+		{
+			if(zone.intersects(band))
+				band_zones.push_back(zone);
+		}
 
 		auto itr = std::lower_bound(v_segs.begin(), v_segs.end(), h_seg.lo + margin, [](const Segment &seg, double value) {
 			return seg.pos < value;
