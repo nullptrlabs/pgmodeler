@@ -629,6 +629,12 @@ void RelationshipView::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
 	BaseObjectView::mouseMoveEvent(event);
 }
 
+void RelationshipView::hoverEnterEvent(QGraphicsSceneHoverEvent *)
+{
+	/* The line doesn't change under the mouse. The base handlers of the hover enter and leave
+	 * events aren't called since they repaint the whole bounding rect of the line */
+}
+
 void RelationshipView::hoverMoveEvent(QGraphicsSceneHoverEvent *event)
 {
 	bool horiz = false;
@@ -647,12 +653,10 @@ void RelationshipView::hoverMoveEvent(QGraphicsSceneHoverEvent *event)
 	BaseObjectView::hoverMoveEvent(event);
 }
 
-void RelationshipView::hoverLeaveEvent(QGraphicsSceneHoverEvent *event)
+void RelationshipView::hoverLeaveEvent(QGraphicsSceneHoverEvent *)
 {
 	if(drag_seg_idx < 0)
 		unsetCursor();
-
-	BaseObjectView::hoverLeaveEvent(event);
 }
 
 QPainterPath RelationshipView::shape() const

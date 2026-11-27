@@ -370,6 +370,9 @@ class RelationshipLinesTest: public QObject, public PgModelerUnitTest {
 		void pointsAreAddedMovedAndRemovedThroughTheViewport();
 		void linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen_data();
 		void linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen();
+		void hoveringALineDoesNotRepaintIt();
+		void movementsShorterThanTheDragDistanceDoNotMoveTables();
+		void clickingTheEmptyAreaClearsTheSelectionWithASingleSignal();
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -6326,6 +6329,162 @@ void RelationshipLinesTest::linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen()
 	QVERIFY(render(small_area, &widget, false) != render(area, nullptr, false));
 	QVERIFY(render(small_area, nullptr, false) == render(area, nullptr, false));
 	QVERIFY(render(area, &widget, false) == render(area, nullptr, false));
+}
+
+void RelationshipLinesTest::hoveringALineDoesNotRepaintIt()
+{
+	try
+	{
+		// Counts the paint events of the viewport of a view
+		struct PaintCounter: public QObject {
+			int paints {0};
+
+			bool eventFilter(QObject *, QEvent *event) override
+			{
+				if(event->type() == QEvent::Paint)
+					paints++;
+
+				return false;
+			}
+		};
+
+		Rig rig;
+		ZLayout z = makeZ(rig, true);
+		PaintCounter counter;
+		QGraphicsView view(rig.scene);
+
+		view.resize(800, 600);
+		view.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&view));
+		view.centerOn(z.rv->boundingRect().translated(z.rv->pos()).center());
+		settle(300);
+		view.viewport()->installEventFilter(&counter);
+
+		QGraphicsSceneHoverEvent enter(QEvent::GraphicsSceneHoverEnter), leave(QEvent::GraphicsSceneHoverLeave);
+
+		z.rv->hoverEnterEvent(&enter);
+		settle(100);
+		z.rv->hoverLeaveEvent(&leave);
+		settle(100);
+		QCOMPARE(counter.paints, 0);
+
+		// The repaints requested by the line are counted
+		z.rv->update();
+		settle(100);
+		QVERIFY(counter.paints > 0);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::movementsShorterThanTheDragDistanceDoNotMoveTables()
+{
+	try
+	{
+		Rig rig;
+		ZLayout z = makeZ(rig);
+		TableView *view = tableView(z.a);
+		QPointF ini_pos = view->pos(),
+				press_pnt = view->mapToScene(view->boundingRect().width() / 2, 5);
+		int distance = qApp->startDragDistance();
+
+		// Sends the event to the scene, the cursor being displaced from the point where the button was pressed
+		auto send = [&](QEvent::Type type, const QPointF &delta) {
+			QGraphicsSceneMouseEvent ev(type);
+
+			ev.setScenePos(press_pnt + delta);
+			ev.setScreenPos((press_pnt + delta).toPoint());
+			ev.setButtonDownScenePos(Qt::LeftButton, press_pnt);
+			ev.setButtonDownScreenPos(Qt::LeftButton, press_pnt.toPoint());
+			ev.setButton(type == QEvent::GraphicsSceneMouseMove ? Qt::NoButton : Qt::LeftButton);
+			ev.setButtons(type == QEvent::GraphicsSceneMouseRelease ? Qt::NoButton : Qt::LeftButton);
+			QCoreApplication::sendEvent(rig.scene, &ev);
+		};
+
+		send(QEvent::GraphicsSceneMousePress, {});
+		QVERIFY(view->isSelected());
+
+		send(QEvent::GraphicsSceneMouseMove, QPointF(distance - 1, 0));
+		QCOMPARE(view->pos(), ini_pos);
+		QVERIFY(!rig.scene->moving_objs);
+
+		send(QEvent::GraphicsSceneMouseRelease, QPointF(distance - 1, 0));
+		settle(100);
+		QCOMPARE(view->pos(), ini_pos);
+
+		// Beyond the drag distance the table follows the cursor, without losing the first part of the movement
+		QPointF delta(distance * 3, distance * 2);
+
+		send(QEvent::GraphicsSceneMousePress, {});
+		send(QEvent::GraphicsSceneMouseMove, QPointF(1, 1));
+		send(QEvent::GraphicsSceneMouseMove, delta);
+		QVERIFY(rig.scene->moving_objs);
+		QCOMPARE(view->pos(), ini_pos + delta);
+
+		// Once the movement starts the table can return to a point near the one where the button was pressed
+		send(QEvent::GraphicsSceneMouseMove, QPointF(1, 1));
+		QCOMPARE(view->pos(), ini_pos + QPointF(1, 1));
+
+		send(QEvent::GraphicsSceneMouseRelease, QPointF(1, 1));
+		settle(100);
+		QVERIFY(!rig.scene->moving_objs);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::clickingTheEmptyAreaClearsTheSelectionWithASingleSignal()
+{
+	try
+	{
+		Rig rig;
+		ZLayout z = makeZ(rig);
+		TableView *view_a = tableView(z.a), *view_b = tableView(z.b);
+		QPointF empty_pnt = rig.scene->itemsBoundingRect().bottomRight() + QPointF(200, 200);
+		int obj_signals = 0, child_signals = 0;
+		BaseGraphicObject *signaled_obj = nullptr;
+
+		// A selected table and relationship, and a selected column in a table that is not selected
+		view_a->setSelected(true);
+		z.rv->setSelected(true);
+		view_b->setChildSelected(z.b->getColumn(0u));
+		settle(100);
+		QCOMPARE(rig.scene->tabs_sel_children.size(), 1);
+
+		connect(rig.scene, &ObjectsScene::s_objectSelected, this, [&](BaseGraphicObject *obj, bool){
+			obj_signals++;
+			signaled_obj = obj;
+		});
+		connect(rig.scene, &ObjectsScene::s_childrenSelectionChanged, this, [&](){ child_signals++; });
+
+		QGraphicsSceneMouseEvent ev(QEvent::GraphicsSceneMousePress);
+
+		ev.setScenePos(empty_pnt);
+		ev.setScreenPos(empty_pnt.toPoint());
+		ev.setButtonDownScenePos(Qt::LeftButton, empty_pnt);
+		ev.setButtonDownScreenPos(Qt::LeftButton, empty_pnt.toPoint());
+		ev.setButton(Qt::LeftButton);
+		ev.setButtons(Qt::LeftButton);
+		QCoreApplication::sendEvent(rig.scene, &ev);
+
+		QVERIFY(rig.scene->selectedItems().isEmpty());
+		QVERIFY(rig.scene->tabs_sel_children.isEmpty());
+		QCOMPARE(obj_signals, 1);
+		QVERIFY(signaled_obj == nullptr);
+		QCOMPARE(child_signals, 0);
+		QVERIFY(!view_a->signalsBlocked());
+		QVERIFY(!view_b->signalsBlocked());
+		QVERIFY(!z.rv->signalsBlocked());
+		rig.scene->disconnect(this);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
 }
 
 QTEST_MAIN(RelationshipLinesTest)

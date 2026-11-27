@@ -29,6 +29,7 @@
 #include "databasemodel.h"
 #include "customuistyle.h"
 #include <QScrollBar>
+#include <QApplication>
 
 const QColor ObjectsScene::DefaultGridColor { "#e1e1e1"};
 const QColor ObjectsScene::DefaultCanvasColor {"#fff"};
@@ -1206,9 +1207,14 @@ void ObjectsScene::removeItem(QGraphicsItem *item)
 
 void ObjectsScene::blockItemsSignals(bool block)
 {
+	blockItemsSignals(this->items(), block);
+}
+
+void ObjectsScene::blockItemsSignals(const QList<QGraphicsItem *> &items, bool block)
+{
 	BaseObjectView *obj_view = nullptr;
 
-	for(auto &item : this->items())
+	for(auto &item : items)
 	{
 		obj_view = dynamic_cast<BaseObjectView *>(item);
 		if(obj_view)
@@ -1266,8 +1272,19 @@ void ObjectsScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 			(event->buttons()==Qt::LeftButton && item && !item->isSelected() &&
 			 (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) == 0);
 
+	QList<QGraphicsItem *> desel_items;
+
 	if(is_deselection)
-		this->blockItemsSignals(true);
+	{
+		/* Only the selected items and the tables with selected children emit signals when the selection
+		 * is cleared. Walking through all the items of the scene is too slow on large models */
+		desel_items = this->selectedItems();
+
+		for(auto &tab_view : tabs_sel_children)
+			desel_items.append(tab_view);
+
+		this->blockItemsSignals(desel_items, true);
+	}
 
 	/* If we're handling a deselection of the user selected another object whitout being holding Control
 	 * we need to deselect the tables' children objects too */
@@ -1279,7 +1296,7 @@ void ObjectsScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 
 	if(is_deselection)
 	{
-		this->blockItemsSignals(false);
+		this->blockItemsSignals(desel_items, false);
 		emit s_objectSelected(nullptr, false);
 	}
 
@@ -1592,6 +1609,11 @@ void ObjectsScene::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
 			//Case the user starts a object moviment
 			if(sel_items_count != 0 && !moving_objs)
 			{
+				/* A movement shorter than the drag distance is part of a click. The event doesn't reach
+				 * the items, otherwise they would be moved */
+				if((event->screenPos() - event->buttonDownScreenPos(Qt::LeftButton)).manhattanLength() < qApp->startDragDistance())
+					return;
+
 				if(BaseObjectView::isPlaceholderEnabled())
 				{
 					QList<QGraphicsItem *> items=this->selectedItems();
