@@ -101,6 +101,10 @@ void BezierCurveItem::setLine(const QLineF &line, bool simple_curve, bool invert
 {
 	QPainterPath path;
 
+	// Discards the hops of a line previously set by setPoints(), otherwise it would still be painted
+	hop_arcs.clear();
+	pieces.clear();
+
 	this->straight_line = false;
 	this->invert_cpoints = invert_cpoints;
 	this->simple_curve = simple_curve;
