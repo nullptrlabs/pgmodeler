@@ -26,3 +26,4 @@ This patch release for pgModeler 2.0.x brings the following improvements and fix
 * [Fix] Fixed a crash when applying a new relationship, table or view after choosing not to discard its changes.
 * [Fix] Fixed editing forms closed with the Esc key or the window close button not cancelling the changes.
 * [Fix] Fixed some relationship lines still being drawn as orthogonal after changing the line style to curved.
+* [Fix] Fixed the model overview not being correctly updated when switching between the scenes of a segmented model.
