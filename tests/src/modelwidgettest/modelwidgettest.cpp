@@ -25,6 +25,7 @@
 #include <QPointer>
 #include <QGraphicsSceneMouseEvent>
 #include "modelwidget.h"
+#include "modeloverviewwidget.h"
 #include "generalconfigwidget.h"
 #include "objectrenamewidget.h"
 #include "tablerelswidget.h"
@@ -133,6 +134,7 @@ class ModelWidgetTest: public QObject, public PgModelerUnitTest {
 		void duplicatingATableWithDefaultNameDisambiguationCopiesAllItsChildren();
 		void duplicatingTheSameTableTwiceWithDefaultNameDisambiguation();
 		void duplicatingNonTableObjectsStillGetsAUniqueName();
+		void switchingSceneUpdatesTheOpenedOverview();
 		void formsOfPreAllocatedObjectsCancelOnlyWhenClosed_data();
 		void formsOfPreAllocatedObjectsCancelOnlyWhenClosed();
 		void cancelingTheFormOfAnExistingTableRevertsItsChanges_data();
@@ -5064,6 +5066,62 @@ void ModelWidgetTest::cancelingTheFormOfAnExistingTableRevertsItsChanges()
 		QCOMPARE(table->getColumnCount(), 0u);
 		QCOMPARE(op_list->getCurrentSize(), op_count);
 		QVERIFY(!op_list->isOperationChainStarted());
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void ModelWidgetTest::switchingSceneUpdatesTheOpenedOverview()
+{
+	try
+	{
+		ModelWidget model_wgt;
+		DatabaseModel *db_model = model_wgt.getDatabaseModel();
+
+		db_model->setSegmentationMode(DatabaseModel::SegBySchema);
+		db_model->createSystemObjects(true);
+
+		for(const QString name : { "small", "big" })
+		{
+			Schema *schema = new Schema;
+			schema->setName(name);
+			db_model->addSchema(schema);
+
+			Table *table = new Table;
+			table->setName(name + "_table");
+			table->setSchema(schema);
+			table->setPosition(QPointF(300, 300));
+			db_model->addTable(table);
+		}
+
+		model_wgt.resize(1200, 800);
+		model_wgt.show();
+
+		int small_idx = model_wgt.getSceneNames().indexOf("small"),
+				big_idx = model_wgt.getSceneNames().indexOf("big");
+
+		QVERIFY(small_idx >= 0 && big_idx >= 0);
+
+		// The scenes cover areas of different positions and sizes
+		model_wgt.getScenes().at(small_idx)->setSceneRect(QRectF(0, 0, 800, 600));
+		model_wgt.getScenes().at(big_idx)->setSceneRect(QRectF(250, 150, 2800, 1700));
+		model_wgt.setActiveScene(small_idx);
+
+		ModelOverviewWidget overview, new_overview;
+		overview.show(&model_wgt);
+		QSize small_size = overview.size();
+
+		// The overview opened before the switch must be the same as one opened after it
+		model_wgt.setActiveScene(big_idx);
+		new_overview.show(&model_wgt);
+		QTest::qWait(100);
+
+		QVERIFY(overview.size() != small_size);
+		QCOMPARE(overview.size(), new_overview.size());
+		QCOMPARE(overview.viewport_frm->geometry(), new_overview.viewport_frm->geometry());
+		QCOMPARE(overview.scene_bg_lbl->pixmap().toImage(), new_overview.scene_bg_lbl->pixmap().toImage());
 	}
 	catch(Exception &e)
 	{
