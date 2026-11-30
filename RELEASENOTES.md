@@ -16,6 +16,7 @@ This patch release for pgModeler 2.0.x brings the following improvements and fix
 * [Change] Much faster loading of large models with many relationships, especially with orthogonal lines.
 * [Change] The canvas of large models responds much faster to mouse movements and clicks.
 * [Change] Objects are now moved only after the mouse is dragged a small distance, avoiding accidental movements.
+* [Change] The crash reports now include a longer stack trace.
 * [Fix] Fixed pages being skipped when printing or exporting some models, e.g. with objects at negative coordinates or with scaled pages.
 * [Fix] Fixed a false warning about changed paper or margin settings when printing.
 * [Fix] Fixed a bug that was removing the points of all relationships when the points of several selected relationships were removed.
@@ -27,3 +28,4 @@ This patch release for pgModeler 2.0.x brings the following improvements and fix
 * [Fix] Fixed editing forms closed with the Esc key or the window close button not cancelling the changes.
 * [Fix] Fixed some relationship lines still being drawn as orthogonal after changing the line style to curved.
 * [Fix] Fixed the model overview not being correctly updated when switching between the scenes of a segmented model.
+* [Fix] Fixed a possible crash on startup, reported on macOS.

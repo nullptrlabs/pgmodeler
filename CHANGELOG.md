@@ -22,6 +22,7 @@ v2.0.1
 * [Change] Hovering the relationships no longer repaints them, and clearing the selection with a click in an empty area handles only the selected items instead of all the items of the scene.
 * [Change] The objects are moved with the mouse only after the drag distance of the system, so a shaky click no longer moves them.
 * [Change] The debug output of the model loading now also reports the rendering time (debug builds only).
+* [Change] The stack trace of the crash report now captures up to 100 frames instead of 30 (`UtilsNs::generateStackTrace`).
 * [Fix] Fixed pages being skipped when printing or exporting scenes with negative coordinates or scaled pages.
 * [Fix] Fixed a false warning about changed paper or margin settings displayed when the printer refused part of the page layout or the print destination was switched.
 * [Fix] Fixed a bug in `ModelWidget::removeRelationshipPoints` that was removing the points of all relationships of the model when several relationships were selected.
@@ -33,6 +34,7 @@ v2.0.1
 * [Fix] Fixed the editing forms closed with the Esc key or the window close button not cancelling the operation: new objects were leaked and the operations performed afterwards were chained, so a single undo reverted several of them. They now behave like the Cancel button, also reverting the changes made through sub-forms.
 * [Fix] Fixed the relationship lines with hops still being drawn with their orthogonal route after changing the line style to curved, since `BezierCurveItem::setLine()` didn't discard the parts previously set by `setPoints()`.
 * [Fix] Fixed the model overview keeping the area and the size of the previous scene when another scene of a segmented model was displayed (`ModelOverviewWidget::connectToActiveScene()`).
+* [Fix] Fixed a possible crash on startup, reported on macOS, when the main window was resized before its widgets were created (`MainWindow::resizeEvent`).
 
 v2.0.0
 ------
