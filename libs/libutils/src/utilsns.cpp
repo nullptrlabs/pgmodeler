@@ -233,10 +233,11 @@ namespace UtilsNs {
 	QString generateStackTrace(int signal)
 	{
 		#ifndef Q_OS_WIN
-			void *stack[30];
+			static constexpr int MaxFrames = 100;
+			void *stack[MaxFrames];
 			size_t stack_size;
 			char **symbols=nullptr;
-			stack_size = backtrace(stack, 30);
+			stack_size = backtrace(stack, MaxFrames);
 			symbols = backtrace_symbols(stack, stack_size);
 		#endif
 
