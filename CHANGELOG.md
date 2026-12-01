@@ -35,6 +35,7 @@ v2.0.1
 * [Fix] Fixed the relationship lines with hops still being drawn with their orthogonal route after changing the line style to curved, since `BezierCurveItem::setLine()` didn't discard the parts previously set by `setPoints()`.
 * [Fix] Fixed the model overview keeping the area and the size of the previous scene when another scene of a segmented model was displayed (`ModelOverviewWidget::connectToActiveScene()`).
 * [Fix] Fixed a possible crash on startup, reported on macOS, when the main window was resized before its widgets were created (`MainWindow::resizeEvent`).
+* [Fix] Fixed a bug in the reverse engineering that prevented importing functions using data types whose names start with `pg`, such as functions returning `setof pg_stat_activity` or `setof pg_stat_statements` (`usertype.sch`).
 
 v2.0.0
 ------

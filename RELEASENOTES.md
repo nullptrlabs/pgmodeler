@@ -29,3 +29,4 @@ This patch release for pgModeler 2.0.x brings the following improvements and fix
 * [Fix] Fixed some relationship lines still being drawn as orthogonal after changing the line style to curved.
 * [Fix] Fixed the model overview not being correctly updated when switching between the scenes of a segmented model.
 * [Fix] Fixed a possible crash on startup, reported on macOS.
+* [Fix] Fixed the import of functions that return rows of views such as `pg_stat_activity` and `pg_stat_statements`.
