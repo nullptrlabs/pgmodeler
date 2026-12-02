@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and general discussion
+    url: https://github.com/nullptrlabs/pgmodeler/discussions/categories/q-a
+    about: For questions about how to use pgModeler or any topic that is not a bug or a feature request.
+  - name: Documentation
+    url: https://pgmodeler.io/docs
+    about: Please check the documentation before opening an issue.
