@@ -1720,6 +1720,11 @@ void DatabaseModel::updateTableFKRelationships(Table *table)
 			Constraint *fk = rel->getReferenceForeignKey();
 			ref_tab = dynamic_cast<Table *>(rel->getTable(BaseRelationship::DstTable));
 
+			/* The foreign key can be temporarily detached from the table while it's stored as a special
+			 * object to be recreated (see storeSpecialObjectsXML). In this case the relationship must be
+			 * kept, as the foreign key will be recreated right after (see createSpecialObject) */
+			bool fk_pending_recreation = (fk && xml_special_objs.find(fk->getObjectId()) != xml_special_objs.end());
+
 			/* Removes the relationship if the following cases happen:
 			 * 1) The foreign key references a table different from ref_tab, which means, the user
 			 *		have changed the fk manually by setting a new referenced table but the relationship tied to the fk
@@ -1727,8 +1732,9 @@ void DatabaseModel::updateTableFKRelationships(Table *table)
 			 *
 			 * 2) The fk references the correct table but the source table does not own the fk anymore, which means,
 			 *		the fk as removed manually by the user. */
-			if((table->getObjectIndex(fk) >= 0 && fk->getReferencedTable() != ref_tab) ||
-				 (table->getObjectIndex(fk) < 0 && fk->getReferencedTable() == ref_tab))
+			if(!fk_pending_recreation &&
+				 ((table->getObjectIndex(fk) >= 0 && fk->getReferencedTable() != ref_tab) ||
+				 (table->getObjectIndex(fk) < 0 && fk->getReferencedTable() == ref_tab)))
 			{
 				removeRelationship(rel);
 				invalid_special_objs.push_back(rel);
@@ -2511,7 +2517,27 @@ void DatabaseModel::createSpecialObject(const QString &xml_def, unsigned obj_id)
 		 the correct creation order, the object has its id restored with the passed
 		 id (obj_id) if it is specified */
 		if(object && obj_id!=0)
+		{
 			object->object_id=obj_id;
+
+			/* FK relationships referencing a recreated foreign key must be relinked to the new
+			 * constraint instance, since the previous one was detached as a special object and
+			 * kept only to preserve the object id */
+			Constraint *new_constr = dynamic_cast<Constraint *>(object);
+
+			if(new_constr && new_constr->getConstraintType() == ConstraintType::ForeignKey)
+			{
+				for(auto &rel_obj : base_relationships)
+				{
+					BaseRelationship *base_rel = dynamic_cast<BaseRelationship *>(rel_obj);
+
+					if(base_rel && base_rel->getRelationshipType() == BaseRelationship::RelationshipFk &&
+						 base_rel->getReferenceForeignKey() &&
+						 base_rel->getReferenceForeignKey()->getObjectId() == obj_id)
+						base_rel->setReferenceForeignKey(new_constr);
+				}
+			}
+		}
 	}
 	catch(Exception &e)
 	{
