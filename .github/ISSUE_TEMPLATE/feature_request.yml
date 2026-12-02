@@ -1,0 +1,60 @@
+name: Feature request
+description: Suggest an improvement or a new feature
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is only updated on each release, so your idea may already be implemented or planned.
+        Pull requests are accepted only from invited collaborators.
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues (open and closed) and found no duplicate.
+          required: true
+        - label: I checked the [latest release](https://github.com/nullptrlabs/pgmodeler/releases/latest) and the [changelog](https://github.com/nullptrlabs/pgmodeler/blob/main/CHANGELOG.md) and this is not already available.
+          required: true
+        - label: This request describes a real need I have.
+          required: true
+
+  - type: dropdown
+    id: ai
+    attributes:
+      label: Was AI used to write this request?
+      description: Using AI is fine. We just need to know.
+      options:
+        - "No"
+        - "Yes, and I reviewed and verified everything below"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: pgModeler version
+      placeholder: "e.g. 2.0.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe your use case, not only the solution.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
