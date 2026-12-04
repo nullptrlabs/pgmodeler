@@ -194,10 +194,16 @@ class __libcore DatabaseModel:  public QObject, public BaseObject {
 			std::map<unsigned, BaseRelationship::SegmentShift> segment_shifts;
 			QColor custom_color;
 			bool faded_out, rel_protected;
+
+			//! \brief Position in the list of base relationships to be recovered (-1 keeps the current one)
+			int index = -1;
 		};
 
 		//! \brief Stores the customization of the FK relationships during the model loading
 		std::vector<FKRelCustomization> fk_rels_custom;
+
+		//! \brief Stores the customization of the FK relationship in fk_rels_custom
+		void storeFKRelationshipCustomization(BaseRelationship *rel, int index = -1);
 
 		//! \brief Stores the model widget that is managing this database model instance
 		ModelWidget *model_wgt;

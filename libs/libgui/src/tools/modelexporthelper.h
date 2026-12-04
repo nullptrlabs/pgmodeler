@@ -33,6 +33,9 @@
 #include "objectsscene.h"
 #include "databasemodel.h"
 #include "connection.h"
+#include "pdfoutlinewriter.h"
+
+class QPdfWriter;
 
 class __libgui ModelExportHelper: public QObject {
 	Q_OBJECT
@@ -169,6 +172,12 @@ class __libgui ModelExportHelper: public QObject {
 
 		void finishExport();
 
+		/*! \brief Returns the PDF outline of the tables, views and foreign tables visible in the scene, grouped
+		 * by schema. The page_rects are the areas of the scene drawn in each page and ratio is the scale used to
+		 * draw them. When fit_area is true the entries zoom to the objects, otherwise they scroll to them */
+		std::vector<PdfOutlineWriter::Entry> getPdfOutline(ObjectsScene *scene, const QPdfWriter &pdf,
+																											 const QList<QRectF> &page_rects, double ratio, bool fit_area);
+
 		/*! brief Handles the provided exception related to the sql command can
 		1) emit a ignored error signal if the error code in the exception is one of the ignored ones
 		2) append the error in a list of errors generated during the export process
@@ -176,6 +185,11 @@ class __libgui ModelExportHelper: public QObject {
 		void handleSQLError(Exception &e, const QString &sql_cmd, bool ignore_dup);
 
 	public:
+		/*! \brief Minimum area of the scene displayed when the user jumps to an object through the PDF outline.
+		 * This avoids small objects from being zoomed until they fill the whole window of the reader */
+		static constexpr double MinPdfViewWidth {800},
+		MinPdfViewHeight {600};
+
 		/*! \brief Maximum size (in points) of a PDF page side. Most PDF readers don't handle
 		 * pages larger than 200 inches, so bigger models are scaled down to this size in the PDF export */
 		static constexpr double MaxPdfPageSize {14400};
@@ -206,7 +220,8 @@ class __libgui ModelExportHelper: public QObject {
 		 * the page delimiters and the use of a white background instead of the canvas color. By default the whole
 		 * model is drawn in a single page sized after the model (vector output, so it can be zoomed freely). The
 		 * page size is reduced to MaxPdfPageSize when the model is larger than that. When page_by_page is true,
-		 * the model is split in the pages defined by the scene's page layout, all of them written to the same file */
+		 * the model is split in the pages defined by the scene's page layout, all of them written to the same file.
+		 * The file has an outline (bookmarks) of the tables, views and foreign tables grouped by schema */
 		void exportToPDF(ObjectsScene *scene, const QString &filename, bool show_grid, bool show_delim,
 										 bool page_by_page, bool override_bg_color);
 

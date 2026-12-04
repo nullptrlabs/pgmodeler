@@ -2752,17 +2752,42 @@ void ModelWidget::loadModel(const QString &filename, bool check_alt_seg_mode)
 
 		#ifdef PGMODELER_DEBUG
 			quint64 end = QDateTime::currentMSecsSinceEpoch();
-			double	total = end - start;
-			QString unit = "ms";
 
-			if(total > 1000)
-			{
-				total /= 1000;
-				unit = "s";
-			}
+			/* The line routing and the hops are calculated after the loading by the scenes' timers, so
+			 * the rendering finishes when none of them is pending and the canvas is painted. The check
+			 * only runs when the control returns to the event loop, so the time also includes what the
+			 * caller does after the loading */
+			QTimer *render_timer = new QTimer(this);
 
-			qDebug().noquote() << "File: " << filename
-			<< "\nLoaded in " << total << unit << "\n---";
+			connect(render_timer, &QTimer::timeout, this, [this, render_timer, filename, start, end](){
+				for(auto &scn : scenes)
+				{
+					if(scn->bumps_timer.isActive())
+						return;
+				}
+
+				render_timer->stop();
+				render_timer->deleteLater();
+				viewport->viewport()->repaint();
+
+				quint64 rendered = QDateTime::currentMSecsSinceEpoch();
+
+				auto format_time = [](quint64 msecs) {
+					return msecs > 1000 ? QString("%1 s").arg(msecs / 1000.0) : QString("%1 ms").arg(msecs);
+				};
+
+				qDebug().noquote() << QString("Model file      : %1\n"
+																			"Loaded in    (A): %2\n"
+																			"Rendered in  (B): %3\n"
+																			"Total time (A+B): %4\n"
+																			"---")
+															.arg(filename,
+																	 format_time(end - start),
+																	 format_time(rendered - end),
+																	 format_time(rendered - start));
+			});
+
+			render_timer->start(100);
 		#endif
 	}
 	catch(Exception &e)
@@ -6264,8 +6289,9 @@ void ModelWidget::configureDatabaseActions()
 	else
 		popup_menu.addAction(action_protect);
 
-	if(scene->items().count() > 1)
-		popup_menu.addAction(action_select_all);
+	/* The scene always has more than one item (its helper items), and listing all of them
+	 * just to count them is slow in large models */
+	popup_menu.addAction(action_select_all);
 }
 
 void ModelWidget::configurePopupMenu(const std::vector<BaseObject *> &objects)

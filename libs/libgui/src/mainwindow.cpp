@@ -36,7 +36,27 @@ QMap<MainWindow::MWViewsId, QAction *> MainWindow::view_actions {};
 const QString MainWindow::TmplWindowTitle { PGM_TR2("Global", "pgModeler %1 - PostgreSQL Database Modeler %2") };
 
 MainWindow::MainWindow(QWidget *parent, Qt::WindowFlags flags) : QMainWindow(parent, flags)
-{	
+{
+	about_wgt = nullptr;
+	donate_wgt = nullptr;
+	scene_info_wgt = nullptr;
+	layers_cfg_wgt = nullptr;
+	changelog_wgt = nullptr;
+	welcome_wgt = nullptr;
+	overview_wgt = nullptr;
+	model_nav_wgt = nullptr;
+	model_valid_wgt = nullptr;
+	configuration_wgt = nullptr;
+	model_export_wgt = nullptr;
+	fix_tools_wgt = nullptr;
+	oper_list_wgt = nullptr;
+	model_objs_wgt = nullptr;
+	restoration_form = nullptr;
+	obj_finder_wgt = nullptr;
+	update_notifier_wgt = nullptr;
+	current_model = nullptr;
+	action_expand_canvas = nullptr;
+
 	setupUi(this);
 	pending_op = NoPendingOp;
 	curr_view = WelcomeView;
@@ -874,11 +894,12 @@ void MainWindow::startOtherTimers()
 
 void MainWindow::resizeEvent(QResizeEvent *)
 {
-	if(welcome_wgt)
-	{
-		welcome_wgt->move((bg_widget->width() / 2) - (welcome_wgt->width() / 2),
-											(bg_widget->height() / 2) - (welcome_wgt->height() / 2));
-	}
+	// The window can be resized before createMainWidgets() allocates these widgets
+	if(!welcome_wgt || !layers_cfg_wgt || !changelog_wgt)
+		return;
+
+	welcome_wgt->move((bg_widget->width() / 2) - (welcome_wgt->width() / 2),
+										(bg_widget->height() / 2) - (welcome_wgt->height() / 2));
 
 	action_about->setChecked(false);
 	action_donate->setChecked(false);

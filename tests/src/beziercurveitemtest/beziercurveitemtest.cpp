@@ -22,6 +22,7 @@
 #include <QtTest/QtTest>
 #define private public
 #include <cmath>
+#include <tuple>
 #include <QPainter>
 #include <QStyleOptionGraphicsItem>
 #include "beziercurveitem.h"
@@ -107,6 +108,7 @@ class BezierCurveItemTest: public QObject, public PgModelerUnitTest {
 		void bumpGradientsDoNotChangeThePath();
 		void bumpGradientsAreNotPaintedAtLowLevelOfDetail();
 		void bumpsWithoutHorizontalSegmentsLeaveThePathUntouched();
+		void aSimpleLineSetAfterALineWithBumpsDiscardsTheBumps();
 
 		// Hit testing and caches
 		void containsFollowsTheCurrentPath();
@@ -1093,6 +1095,33 @@ void BezierCurveItemTest::bumpGradientsAreNotPaintedAtLowLevelOfDetail()
 
 	// Zoomed out the gradients can't be noticed, so they are not painted and both look the same
 	QCOMPARE(renderCurve(convex, 0.2), renderCurve(concave, 0.2));
+}
+
+void BezierCurveItemTest::aSimpleLineSetAfterALineWithBumpsDiscardsTheBumps()
+{
+	std::vector<QPointF> pts = { QPointF(0, 40), QPointF(200, 40) };
+
+	// Curves, simple curves and straight lines
+	const std::vector<std::tuple<QLineF, bool, bool>> lines {
+		{ QLineF(0, 10, 200, 70), false, false }, { QLineF(0, 70, 200, 10), false, true },
+		{ QLineF(0, 10, 200, 70), true, false }, { QLineF(0, 20, 200, 20), false, false } };
+
+	for(const auto &[line, simple_curve, invert_cpoints] : lines)
+	{
+		BezierCurveItem curve, new_curve;
+
+		for(auto *item : { &curve, &new_curve })
+			item->setPen(QPen(QColor(128, 128, 128), 3));
+
+		// The same item is reused when the line style of the relationship changes
+		curve.setPoints(pts, 10, { QPointF(100, 40) }, 8, 0, 0, { true });
+		curve.setLine(line, simple_curve, invert_cpoints);
+		new_curve.setLine(line, simple_curve, invert_cpoints);
+
+		QVERIFY(curve.getHopArcs().empty());
+		QCOMPARE(curve.path(), new_curve.path());
+		QCOMPARE(renderCurve(curve), renderCurve(new_curve));
+	}
 }
 
 QTEST_MAIN(BezierCurveItemTest)

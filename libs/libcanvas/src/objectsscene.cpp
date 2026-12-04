@@ -29,6 +29,7 @@
 #include "databasemodel.h"
 #include "customuistyle.h"
 #include <QScrollBar>
+#include <QApplication>
 
 const QColor ObjectsScene::DefaultGridColor { "#e1e1e1"};
 const QColor ObjectsScene::DefaultCanvasColor {"#fff"};
@@ -1206,9 +1207,14 @@ void ObjectsScene::removeItem(QGraphicsItem *item)
 
 void ObjectsScene::blockItemsSignals(bool block)
 {
+	blockItemsSignals(this->items(), block);
+}
+
+void ObjectsScene::blockItemsSignals(const QList<QGraphicsItem *> &items, bool block)
+{
 	BaseObjectView *obj_view = nullptr;
 
-	for(auto &item : this->items())
+	for(auto &item : items)
 	{
 		obj_view = dynamic_cast<BaseObjectView *>(item);
 		if(obj_view)
@@ -1266,8 +1272,19 @@ void ObjectsScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 			(event->buttons()==Qt::LeftButton && item && !item->isSelected() &&
 			 (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) == 0);
 
+	QList<QGraphicsItem *> desel_items;
+
 	if(is_deselection)
-		this->blockItemsSignals(true);
+	{
+		/* Only the selected items and the tables with selected children emit signals when the selection
+		 * is cleared. Walking through all the items of the scene is too slow on large models */
+		desel_items = this->selectedItems();
+
+		for(auto &tab_view : tabs_sel_children)
+			desel_items.append(tab_view);
+
+		this->blockItemsSignals(desel_items, true);
+	}
 
 	/* If we're handling a deselection of the user selected another object whitout being holding Control
 	 * we need to deselect the tables' children objects too */
@@ -1279,7 +1296,7 @@ void ObjectsScene::mousePressEvent(QGraphicsSceneMouseEvent *event)
 
 	if(is_deselection)
 	{
-		this->blockItemsSignals(false);
+		this->blockItemsSignals(desel_items, false);
 		emit s_objectSelected(nullptr, false);
 	}
 
@@ -1592,6 +1609,11 @@ void ObjectsScene::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
 			//Case the user starts a object moviment
 			if(sel_items_count != 0 && !moving_objs)
 			{
+				/* A movement shorter than the drag distance is part of a click. The event doesn't reach
+				 * the items, otherwise they would be moved */
+				if((event->screenPos() - event->buttonDownScreenPos(Qt::LeftButton)).manhattanLength() < qApp->startDragDistance())
+					return;
+
 				if(BaseObjectView::isPlaceholderEnabled())
 				{
 					QList<QGraphicsItem *> items=this->selectedItems();
@@ -2246,13 +2268,18 @@ void ObjectsScene::updateRelationshipBumps()
 	/* Bumps are never placed over the crow's foot descriptors. The test uses the area of the arc (it only
 	 * goes up) against the zones shrunk by the clearance the routes keep from them, so lines passing right
 	 * next to a descriptor still hop over the lines crossing them */
+	std::vector<QRectF> band_zones;
+	double clearance = RelationshipView::ZoneClearance;
+
+	for(auto &zone : zones)
+		zone.adjust(clearance, clearance, -clearance, -clearance);
+
 	auto is_in_zone = [&](const QPointF &pnt) {
 		QRectF arc_rect(pnt.x() - bump_radius, pnt.y() - bump_radius, bump_radius * 2, bump_radius);
-		double clearance = RelationshipView::ZoneClearance;
 
-		for(auto &zone : zones)
+		for(auto &zone : band_zones)
 		{
-			if(zone.adjusted(clearance, clearance, -clearance, -clearance).intersects(arc_rect))
+			if(zone.intersects(arc_rect))
 				return true;
 		}
 
@@ -2265,6 +2292,17 @@ void ObjectsScene::updateRelationshipBumps()
 	{
 		if(h_seg.hi - h_seg.lo < margin * 2)
 			continue;
+
+		/* All arcs of the segment lie in this band, so only the zones touching it are
+		 * tested on each crossing. Testing all zones is too slow in large models */
+		QRectF band(h_seg.lo, h_seg.pos - bump_radius, h_seg.hi - h_seg.lo, bump_radius);
+		band_zones.clear();
+
+		for(auto &zone : zones)
+		{
+			if(zone.intersects(band))
+				band_zones.push_back(zone);
+		}
 
 		auto itr = std::lower_bound(v_segs.begin(), v_segs.end(), h_seg.lo + margin, [](const Segment &seg, double value) {
 			return seg.pos < value;

@@ -146,6 +146,12 @@ class RelationshipLinesTest: public QObject, public PgModelerUnitTest {
 
 		void applyMode(unsigned mode, bool crows_foot);
 
+		//! \brief Creates 1:1, 1:n and n:n relationships displayed in crow's foot notation
+		void addCrowsFootRels(Rig &rig, std::vector<RelationshipView *> &views);
+
+		//! \brief Describes the position and size of the visible crow's foot pieces of the relationship
+		static QStringList describeCrowsFootPieces(RelationshipView *rv);
+
 		//! \brief Points of the path drawn by the curve of the view (flattened)
 		std::vector<QPointF> drawnPath(RelationshipView *rv);
 
@@ -269,7 +275,7 @@ class RelationshipLinesTest: public QObject, public PgModelerUnitTest {
 		void invisibleRelationshipsDoNotTakePartInTheBumps();
 		void bumpsAreNotCalculatedWhileObjectsAreMoving();
 		void requestsAreCoalescedInASingleCalculation();
-		void linesInsideTheZonesOfOthersAreRecalculatedAtMostTwice();
+		void linesInsideTheZonesOfOthersAreRecalculatedALimitedNumberOfTimes();
 		void bumpsMatchABruteForceCalculationOnRandomRoutes();
 		void aShiftMovesTheMiddleSegmentOfARoute();
 		void shiftsDoNotAccumulateAndTheBaseRouteIsKept();
@@ -356,7 +362,17 @@ class RelationshipLinesTest: public QObject, public PgModelerUnitTest {
 		void removingThePointsAffectsOnlyTheSelectedRelationships();
 		void randomScenesKeepEveryInvariantWhateverTheUserDoes();
 		void theDragOfSegmentsAndJogsCanBeUndone();
+		void crowsFootPiecesStayInTheirGroups();
+		void crowsFootGroupRectsCoverThePiecesInUse();
+		void togglingTheNotationAndTheStyleKeepsTheSameCrowsFootPieces();
 	// SLOTS-END
+		void pointsAreAddedMovedAndRemovedThroughTheViewport_data();
+		void pointsAreAddedMovedAndRemovedThroughTheViewport();
+		void linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen_data();
+		void linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen();
+		void hoveringALineDoesNotRepaintIt();
+		void movementsShorterThanTheDragDistanceDoNotMoveTables();
+		void clickingTheEmptyAreaClearsTheSelectionWithASingleSignal();
 };
 
 // ---------------------------------------------------------------------------------------------------
@@ -2281,7 +2297,7 @@ void RelationshipLinesTest::requestsAreCoalescedInASingleCalculation()
 	}
 }
 
-void RelationshipLinesTest::linesInsideTheZonesOfOthersAreRecalculatedAtMostTwice()
+void RelationshipLinesTest::linesInsideTheZonesOfOthersAreRecalculatedALimitedNumberOfTimes()
 {
 	try
 	{
@@ -2321,8 +2337,10 @@ void RelationshipLinesTest::bumpsMatchABruteForceCalculationOnRandomRoutes()
 		Rig rig;
 		std::vector<RelationshipView *> views;
 		QRandomGenerator rnd(2026);
-		double radius = RelationshipView::BumpRadius, corner = RelationshipView::RoundedCornerRadius, margin = corner + radius;
+		double radius = RelationshipView::BumpRadius, corner = RelationshipView::RoundedCornerRadius, margin = corner + radius,
+				clearance = RelationshipView::ZoneClearance;
 		const int RelCount = 14;
+		int blocked = 0;
 
 		prepareBumpsRig(rig, RelCount, views);
 
@@ -2351,6 +2369,17 @@ void RelationshipLinesTest::bumpsMatchABruteForceCalculationOnRandomRoutes()
 				}
 
 				bumpsRigSetRoute(views[i], routes[i]);
+
+				/* Random areas of descriptors, some of them thinner than the clearance. The retries are
+				 * exhausted so the lines going through them aren't recalculated */
+				views[i]->zone_retries = RelationshipView::MaxZoneRetries;
+				views[i]->end_zones.clear();
+
+				for(int z = 0; z < 3; z++)
+				{
+					int x = rnd.bounded(600), y = rnd.bounded(600), w = 1 + rnd.bounded(80), h = 1 + rnd.bounded(80);
+					views[i]->end_zones.push_back(QRectF(x, y, w, h));
+				}
 			}
 
 			rig.scene->updateRelationshipBumps();
@@ -2381,7 +2410,21 @@ void RelationshipLinesTest::bumpsMatchABruteForceCalculationOnRandomRoutes()
 
 							if(q1.x() >= std::min(p1.x(), p2.x()) + margin && q1.x() <= std::max(p1.x(), p2.x()) - margin &&
 								 p1.y() > std::min(q1.y(), q2.y()) + corner && p1.y() < std::max(q1.y(), q2.y()) - corner)
-								expected.push_back(QPointF(q1.x(), p1.y()));
+							{
+								QRectF arc_rect(q1.x() - radius, p1.y() - radius, radius * 2, radius);
+								bool in_zone = false;
+
+								for(auto &view : views)
+								{
+									for(auto &zone : view->end_zones)
+										in_zone = in_zone || zone.adjusted(clearance, clearance, -clearance, -clearance).intersects(arc_rect);
+								}
+
+								if(in_zone)
+									blocked++;
+								else
+									expected.push_back(QPointF(q1.x(), p1.y()));
+							}
 						}
 					}
 				}
@@ -2401,6 +2444,9 @@ void RelationshipLinesTest::bumpsMatchABruteForceCalculationOnRandomRoutes()
 																												 .arg(round).arg(i).arg(views[i]->bumps.size()).arg(filtered.size())));
 			}
 		}
+
+		// Ensures the areas did take crossings out of the calculation
+		QVERIFY(blocked > 0);
 	}
 	catch(Exception &e)
 	{
@@ -5948,6 +5994,492 @@ void RelationshipLinesTest::theDragOfSegmentsAndJogsCanBeUndone()
 		QVERIFY(z.rel->getSegmentShifts() == states.back());
 		QVERIFY(rv->route_points == routes.back());
 		QCOMPARE(rig.wgt.op_list->getCurrentIndex(), op_idx);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::addCrowsFootRels(Rig &rig, std::vector<RelationshipView *> &views)
+{
+	applyMode(RelationshipView::ConnectTableEdges, true);
+
+	Table *tab_a = addTable(rig, "tab_a", QPointF(0, 0)), *tab_b = addTable(rig, "tab_b", QPointF(600, 300)),
+			*tab_c = addTable(rig, "tab_c", QPointF(0, 600)), *tab_d = addTable(rig, "tab_d", QPointF(600, 900));
+
+	views.push_back(relView(addRel(rig, tab_a, tab_b, BaseRelationship::Relationship1n)));
+	views.push_back(relView(addRel(rig, tab_c, tab_d, BaseRelationship::Relationship11)));
+	views.push_back(relView(addRel(rig, tab_a, tab_d, BaseRelationship::RelationshipNn)));
+	settle(200);
+}
+
+QStringList RelationshipLinesTest::describeCrowsFootPieces(RelationshipView *rv)
+{
+	QStringList pieces;
+
+	for(int idx = 0; idx < 2; idx++)
+	{
+		QGraphicsItemGroup *group = rv->cf_descriptors[idx];
+
+		for(auto &item : group->childItems())
+		{
+			if(!item->isVisible())
+				continue;
+
+			QRectF rect = item->mapRectToScene(item->boundingRect());
+
+			pieces.append(QString("%1:%2,%3 %4x%5").arg(idx)
+										.arg(rect.x(), 0, 'f', 2).arg(rect.y(), 0, 'f', 2)
+										.arg(rect.width(), 0, 'f', 2).arg(rect.height(), 0, 'f', 2));
+		}
+	}
+
+	return pieces;
+}
+
+void RelationshipLinesTest::crowsFootPiecesStayInTheirGroups()
+{
+	try
+	{
+		Rig rig;
+		std::vector<RelationshipView *> views;
+		addCrowsFootRels(rig, views);
+
+		auto check_parents = [&views]() {
+			for(auto &rv : views)
+			{
+				for(int idx = 0; idx < 2; idx++)
+				{
+					auto &cf_lines = idx == 0 ? rv->src_cf_lines : rv->dst_cf_lines;
+
+					QCOMPARE(cf_lines.size(), size_t(4));
+					QCOMPARE(rv->cf_descriptors[idx]->childItems().size(), 5);
+					QVERIFY(rv->round_cf_descriptors[idx]->parentItem() == rv->cf_descriptors[idx]);
+
+					for(auto &line : cf_lines)
+						QVERIFY(line->parentItem() == rv->cf_descriptors[idx]);
+				}
+			}
+		};
+
+		check_parents();
+
+		qsizetype item_count = rig.scene->items().size();
+
+		for(int round = 0; round < 3; round++)
+		{
+			for(auto &rv : views)
+				rv->invalidateRoute();
+
+			settle(100);
+		}
+
+		check_parents();
+		QCOMPARE(rig.scene->items().size(), item_count);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::crowsFootGroupRectsCoverThePiecesInUse()
+{
+	try
+	{
+		Rig rig;
+		std::vector<RelationshipView *> views;
+		addCrowsFootRels(rig, views);
+
+		for(auto &rv : views)
+		{
+			QVERIFY(!describeCrowsFootPieces(rv).isEmpty());
+
+			for(auto &group : rv->cf_descriptors)
+			{
+				QRectF group_rect = group->boundingRect().adjusted(-Eps, -Eps, Eps, Eps);
+
+				for(auto &item : group->childItems())
+				{
+					if(!item->isVisible())
+						continue;
+
+					// The corners are checked because contains() rejects rects of no width, like the ones of the bars
+					QRectF item_rect = item->mapRectToParent(item->boundingRect());
+					QVERIFY(group_rect.contains(item_rect.topLeft()));
+					QVERIFY(group_rect.contains(item_rect.bottomRight()));
+				}
+			}
+		}
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::togglingTheNotationAndTheStyleKeepsTheSameCrowsFootPieces()
+{
+	try
+	{
+		Rig rig;
+		std::vector<RelationshipView *> views;
+		addCrowsFootRels(rig, views);
+
+		auto reconfigure = [this, &views]() {
+			for(auto &rv : views)
+				rv->invalidateRoute();
+
+			settle(100);
+		};
+
+		// Reconfigured until the anchors of all lines take each other into account
+		reconfigure();
+		reconfigure();
+
+		std::vector<QStringList> pieces;
+
+		for(auto &rv : views)
+			pieces.push_back(describeCrowsFootPieces(rv));
+
+		RelationshipView::setCrowsFoot(false);
+		reconfigure();
+
+		for(auto &rv : views)
+			QVERIFY(describeCrowsFootPieces(rv).isEmpty());
+
+		RelationshipView::setCrowsFoot(true);
+		reconfigure();
+		reconfigure();
+
+		for(size_t idx = 0; idx < views.size(); idx++)
+			QCOMPARE(describeCrowsFootPieces(views[idx]), pieces[idx]);
+
+		for(auto style : { RelationshipView::StraightLines, RelationshipView::CurvedLines })
+		{
+			RelationshipView::setLineStyle(style);
+			reconfigure();
+		}
+
+		RelationshipView::setLineStyle(RelationshipView::OrthogonalLines);
+		reconfigure();
+		reconfigure();
+
+		for(size_t idx = 0; idx < views.size(); idx++)
+			QCOMPARE(describeCrowsFootPieces(views[idx]), pieces[idx]);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::pointsAreAddedMovedAndRemovedThroughTheViewport_data()
+{
+	QTest::addColumn<int>("style");
+	QTest::newRow("curved") << static_cast<int>(RelationshipView::CurvedLines);
+	QTest::newRow("straight") << static_cast<int>(RelationshipView::StraightLines);
+}
+
+void RelationshipLinesTest::pointsAreAddedMovedAndRemovedThroughTheViewport()
+{
+	QFETCH(int, style);
+
+	try
+	{
+		RelationshipView::setLineStyle(static_cast<RelationshipView::LineStyle>(style));
+
+		Rig rig;
+		ZLayout z = makeZ(rig);
+		QGraphicsView *view = rig.wgt.getViewport();
+
+		rig.wgt.resize(1400, 900);
+		rig.wgt.show();
+		settle(50);
+
+		auto line_middle = [&]() {
+			// The first and the last parts of the line are the short ones next to the tables
+			if(style == RelationshipView::StraightLines)
+				return z.rv->lines[1]->line().center();
+
+			return z.rv->curves[1]->path().pointAtPercent(0.5);
+		};
+
+		auto send = [&](QEvent::Type type, const QPointF &scene_pos, Qt::MouseButton btn, Qt::MouseButtons btns, Qt::KeyboardModifiers mods) {
+			QPoint pos = view->mapFromScene(scene_pos);
+			QMouseEvent ev(type, QPointF(pos), QPointF(view->viewport()->mapToGlobal(pos)), btn, btns, mods);
+			QApplication::sendEvent(view->viewport(), &ev);
+		};
+
+		auto click = [&](const QPointF &pos, Qt::KeyboardModifiers mods) {
+			send(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::LeftButton, mods);
+			send(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton, mods);
+			settle(50);
+		};
+
+		QPointF mid = line_middle();
+		view->centerOn(mid);
+		settle(50);
+
+		// A click away from the line doesn't select it
+		rig.scene->clearSelection();
+		click(mid + QPointF(80, -80), Qt::NoModifier);
+		QVERIFY(!z.rv->isSelected());
+
+		click(mid, Qt::NoModifier);
+		QVERIFY(z.rv->isSelected());
+		QVERIFY(z.rel->getPoints().empty());
+
+		click(mid, Qt::ShiftModifier);
+		QCOMPARE(z.rel->getPoints().size(), size_t(1));
+		QVERIFY(QLineF(z.rel->getPoints().at(0), mid).length() < 2);
+
+		// The new point is dragged and the line follows it
+		QPointF from = z.rel->getPoints().at(0), to = from + QPointF(60, -50);
+
+		rig.scene->clearSelection();
+		send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+		QVERIFY(z.rv->isSelected());
+
+		for(int i = 1; i <= 5; i++)
+			send(QEvent::MouseMove, from + (to - from) * i / 5, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+
+		send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+		settle(100);
+		QCOMPARE(z.rel->getPoints().size(), size_t(1));
+		QVERIFY(QLineF(z.rel->getPoints().at(0), to).length() < 2);
+
+		// The line is selected on its new route
+		rig.scene->clearSelection();
+		click(line_middle(), Qt::NoModifier);
+		QVERIFY(z.rv->isSelected());
+
+		click(z.rel->getPoints().at(0), Qt::ShiftModifier);
+		QVERIFY(z.rel->getPoints().empty());
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen_data()
+{
+	QTest::addColumn<int>("pen_style");
+	QTest::newRow("solid") << static_cast<int>(Qt::SolidLine);
+	QTest::newRow("dashed") << static_cast<int>(Qt::DashLine);
+}
+
+void RelationshipLinesTest::linesSkipOnlyThePartsOutOfTheExposedAreaOnScreen()
+{
+	QFETCH(int, pen_style);
+
+	BezierCurveItem curve;
+	QWidget widget;
+	const QRectF area(0, 0, 600, 400);
+
+	curve.setPen(QPen(Qt::black, 3, static_cast<Qt::PenStyle>(pen_style)));
+	curve.setPoints({ QPointF(20, 40), QPointF(560, 40), QPointF(560, 360) }, 10,
+									{ QPointF(100, 40), QPointF(250, 40), QPointF(400, 40) }, 8, 0, 0, { true, false, true });
+	QVERIFY(curve.pieces.size() > 3);
+
+	// Paints the line as Qt does for the exposed area: with a widget on screen, without it elsewhere
+	auto render = [&](const QRectF &exposed, QWidget *wgt, bool clip) {
+		QImage img(area.size().toSize(), QImage::Format_ARGB32_Premultiplied);
+		QStyleOptionGraphicsItem option;
+
+		img.fill(Qt::white);
+		option.exposedRect = exposed;
+
+		QPainter painter(&img);
+		painter.setRenderHint(QPainter::Antialiasing);
+
+		if(clip)
+			painter.setClipRect(exposed);
+
+		curve.paint(&painter, &option, wgt);
+		painter.end();
+		return img;
+	};
+
+	// Areas of several sizes all over the line, including the ones touching it only by the stroke
+	for(auto &size : { QSizeF(1, 1), QSizeF(7, 5), QSizeF(60, 40) })
+	{
+		for(double x = 0; x < area.width(); x += std::max(3.0, size.width() / 2))
+		{
+			for(double y = 20; y < 70; y += std::max(1.0, size.height() / 3))
+			{
+				QRectF exposed(QPointF(x, y), size);
+				QVERIFY2(render(exposed, &widget, true) == render(exposed, nullptr, true),
+								 qPrintable(QString("area %1,%2 %3x%4").arg(x).arg(y).arg(size.width()).arg(size.height())));
+			}
+		}
+
+		for(double y = 60; y < area.height(); y += size.height())
+		{
+			for(double x = 545; x < 575; x += size.width())
+				QVERIFY(render(QRectF(QPointF(x, y), size), &widget, true) == render(QRectF(QPointF(x, y), size), nullptr, true));
+		}
+	}
+
+	QRectF small_area(30, 30, 10, 20);
+
+	// Without the clipping it's possible to see that the parts out of the area are skipped on screen only
+	QVERIFY(render(small_area, &widget, false) != render(area, nullptr, false));
+	QVERIFY(render(small_area, nullptr, false) == render(area, nullptr, false));
+	QVERIFY(render(area, &widget, false) == render(area, nullptr, false));
+}
+
+void RelationshipLinesTest::hoveringALineDoesNotRepaintIt()
+{
+	try
+	{
+		// Counts the paint events of the viewport of a view
+		struct PaintCounter: public QObject {
+			int paints {0};
+
+			bool eventFilter(QObject *, QEvent *event) override
+			{
+				if(event->type() == QEvent::Paint)
+					paints++;
+
+				return false;
+			}
+		};
+
+		Rig rig;
+		ZLayout z = makeZ(rig, true);
+		PaintCounter counter;
+		QGraphicsView view(rig.scene);
+
+		view.resize(800, 600);
+		view.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&view));
+		view.centerOn(z.rv->boundingRect().translated(z.rv->pos()).center());
+		settle(300);
+		view.viewport()->installEventFilter(&counter);
+
+		QGraphicsSceneHoverEvent enter(QEvent::GraphicsSceneHoverEnter), leave(QEvent::GraphicsSceneHoverLeave);
+
+		z.rv->hoverEnterEvent(&enter);
+		settle(100);
+		z.rv->hoverLeaveEvent(&leave);
+		settle(100);
+		QCOMPARE(counter.paints, 0);
+
+		// The repaints requested by the line are counted
+		z.rv->update();
+		settle(100);
+		QVERIFY(counter.paints > 0);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::movementsShorterThanTheDragDistanceDoNotMoveTables()
+{
+	try
+	{
+		Rig rig;
+		ZLayout z = makeZ(rig);
+		TableView *view = tableView(z.a);
+		QPointF ini_pos = view->pos(),
+				press_pnt = view->mapToScene(view->boundingRect().width() / 2, 5);
+		int distance = qApp->startDragDistance();
+
+		// Sends the event to the scene, the cursor being displaced from the point where the button was pressed
+		auto send = [&](QEvent::Type type, const QPointF &delta) {
+			QGraphicsSceneMouseEvent ev(type);
+
+			ev.setScenePos(press_pnt + delta);
+			ev.setScreenPos((press_pnt + delta).toPoint());
+			ev.setButtonDownScenePos(Qt::LeftButton, press_pnt);
+			ev.setButtonDownScreenPos(Qt::LeftButton, press_pnt.toPoint());
+			ev.setButton(type == QEvent::GraphicsSceneMouseMove ? Qt::NoButton : Qt::LeftButton);
+			ev.setButtons(type == QEvent::GraphicsSceneMouseRelease ? Qt::NoButton : Qt::LeftButton);
+			QCoreApplication::sendEvent(rig.scene, &ev);
+		};
+
+		send(QEvent::GraphicsSceneMousePress, {});
+		QVERIFY(view->isSelected());
+
+		send(QEvent::GraphicsSceneMouseMove, QPointF(distance - 1, 0));
+		QCOMPARE(view->pos(), ini_pos);
+		QVERIFY(!rig.scene->moving_objs);
+
+		send(QEvent::GraphicsSceneMouseRelease, QPointF(distance - 1, 0));
+		settle(100);
+		QCOMPARE(view->pos(), ini_pos);
+
+		// Beyond the drag distance the table follows the cursor, without losing the first part of the movement
+		QPointF delta(distance * 3, distance * 2);
+
+		send(QEvent::GraphicsSceneMousePress, {});
+		send(QEvent::GraphicsSceneMouseMove, QPointF(1, 1));
+		send(QEvent::GraphicsSceneMouseMove, delta);
+		QVERIFY(rig.scene->moving_objs);
+		QCOMPARE(view->pos(), ini_pos + delta);
+
+		// Once the movement starts the table can return to a point near the one where the button was pressed
+		send(QEvent::GraphicsSceneMouseMove, QPointF(1, 1));
+		QCOMPARE(view->pos(), ini_pos + QPointF(1, 1));
+
+		send(QEvent::GraphicsSceneMouseRelease, QPointF(1, 1));
+		settle(100);
+		QVERIFY(!rig.scene->moving_objs);
+	}
+	catch(Exception &e)
+	{
+		QFAIL(e.getExceptionsText().toStdString().c_str());
+	}
+}
+
+void RelationshipLinesTest::clickingTheEmptyAreaClearsTheSelectionWithASingleSignal()
+{
+	try
+	{
+		Rig rig;
+		ZLayout z = makeZ(rig);
+		TableView *view_a = tableView(z.a), *view_b = tableView(z.b);
+		QPointF empty_pnt = rig.scene->itemsBoundingRect().bottomRight() + QPointF(200, 200);
+		int obj_signals = 0, child_signals = 0;
+		BaseGraphicObject *signaled_obj = nullptr;
+
+		// A selected table and relationship, and a selected column in a table that is not selected
+		view_a->setSelected(true);
+		z.rv->setSelected(true);
+		view_b->setChildSelected(z.b->getColumn(0u));
+		settle(100);
+		QCOMPARE(rig.scene->tabs_sel_children.size(), 1);
+
+		connect(rig.scene, &ObjectsScene::s_objectSelected, this, [&](BaseGraphicObject *obj, bool){
+			obj_signals++;
+			signaled_obj = obj;
+		});
+		connect(rig.scene, &ObjectsScene::s_childrenSelectionChanged, this, [&](){ child_signals++; });
+
+		QGraphicsSceneMouseEvent ev(QEvent::GraphicsSceneMousePress);
+
+		ev.setScenePos(empty_pnt);
+		ev.setScreenPos(empty_pnt.toPoint());
+		ev.setButtonDownScenePos(Qt::LeftButton, empty_pnt);
+		ev.setButtonDownScreenPos(Qt::LeftButton, empty_pnt.toPoint());
+		ev.setButton(Qt::LeftButton);
+		ev.setButtons(Qt::LeftButton);
+		QCoreApplication::sendEvent(rig.scene, &ev);
+
+		QVERIFY(rig.scene->selectedItems().isEmpty());
+		QVERIFY(rig.scene->tabs_sel_children.isEmpty());
+		QCOMPARE(obj_signals, 1);
+		QVERIFY(signaled_obj == nullptr);
+		QCOMPARE(child_signals, 0);
+		QVERIFY(!view_a->signalsBlocked());
+		QVERIFY(!view_b->signalsBlocked());
+		QVERIFY(!z.rv->signalsBlocked());
+		rig.scene->disconnect(this);
 	}
 	catch(Exception &e)
 	{

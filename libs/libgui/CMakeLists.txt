@@ -71,6 +71,7 @@ set(SOURCES
     src/tools/modelrestorationform.cpp src/tools/modelrestorationform.h
     src/tools/modelvalidationhelper.cpp src/tools/modelvalidationhelper.h
     src/tools/modelvalidationwidget.cpp src/tools/modelvalidationwidget.h
+    src/tools/pdfoutlinewriter.cpp src/tools/pdfoutlinewriter.h
     src/tools/swapobjectsidswidget.cpp src/tools/swapobjectsidswidget.h
     src/tools/validationinfo.cpp src/tools/validationinfo.h
 		src/tools/modelselectorwidget.h src/tools/modelselectorwidget.cpp

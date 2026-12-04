@@ -89,6 +89,9 @@ void ModelOverviewWidget::connectToActiveScene()
 	connect(connected_scene, &ObjectsScene::sceneRectChanged, this, &ModelOverviewWidget::resizeOverview);
 	connect(connected_scene, &ObjectsScene::sceneRectChanged, this, qOverload<>(&ModelOverviewWidget::updateOverview));
 
+	// Each scene covers its own area, so the overview is resized before being redrawn
+	resizeOverview();
+	resizeViewportFrame();
 	updateOverview(true);
 }
 
