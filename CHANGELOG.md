@@ -7,13 +7,10 @@ v2.0.1
 
 * [New] Added initial support for PostgreSQL 19, including the object identifier types `oid8` and `regdatabase`.
 * [New] Added the PDF format to the graphics file export. The model can be exported to a vector PDF file, in a single page sized after the model or split according to the paper settings (page by page option).
-* [New] Added bookmarks of the tables, views and foreign tables, grouped by schema, to the PDF export (`PdfOutlineWriter`), with unit tests (`pdfoutlinetest`).
+* [New] Added bookmarks of the tables, views and foreign tables, grouped by schema, to the PDF export (`PdfOutlineWriter`).
 * [New] Added the `--export-to-pdf` (`-ea`) option to `pgmodeler-cli`, which accepts `--show-grid`, `--show-delimiters`, `--page-by-page` and `--override-bg-color`.
 * [New] Added the selection of a range of pages to the model printing.
 * [New] Added a progress window to the model printing, which can be cancelled between pages.
-* [New] Added unit tests for the pages computation (`objectsscenetest`) and the PostgreSQL types and versions (`pgsqltypetest`).
-* [New] Added unit tests for the operations history and the revalidation of relationships (`relationshiphistorytest`).
-* [New] Added unit tests for the crow's foot pieces, the hops, the painting of the exposed area and the mouse interaction of the relationships (`relationshiplinestest`), and for the editing forms of tables, foreign tables, views and relationships (`modelwidgettest`).
 * [Change] PostgreSQL 19 is now the default version.
 * [Change] Updated the UI dictionaries of all languages with the new texts of the PDF export and of the printing progress.
 * [Change] Loading models with many relationships is much faster: the pieces of the crow's foot notation are kept permanently in their groups (`RelationshipView`) instead of being removed from them and added again on every configuration.
